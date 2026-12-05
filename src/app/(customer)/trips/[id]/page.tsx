@@ -36,8 +36,8 @@ function Finding({ b }: { b: Booking }) {
   return (
     <div className="flex flex-col items-center py-4 text-center" role="status" aria-live="polite">
       <div className="relative flex h-28 w-28 items-center justify-center">
-        <span className="pulse-ring absolute inset-0 rounded-full bg-gold-300/50" />
-        <span className="pulse-ring absolute inset-3 rounded-full bg-gold-300/60 [animation-delay:.6s]" />
+        <span className="absolute inset-0 rounded-full bg-gold-300/40" />
+        <span className="absolute inset-3 rounded-full bg-gold-300/55" />
         <span className="relative flex h-16 w-16 items-center justify-center rounded-full bg-brand-700 text-gold-300 shadow-lg">
           <Bike className="h-8 w-8" />
         </span>

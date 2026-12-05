@@ -80,20 +80,6 @@ body {
   }
 }
 
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.6);
-    opacity: 0.7;
-  }
-  100% {
-    transform: scale(2.4);
-    opacity: 0;
-  }
-}
-.pulse-ring {
-  animation: pulse-ring 1.8s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
-}
-
 @keyframes slide-up {
   from {
     transform: translateY(24px);
@@ -128,10 +114,65 @@ body {
   border-radius: 14px !important;
 }
 
+/* Error text appears in place. Opacity only — no slide, shake, or bounce. */
+@keyframes calm-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.calm-in {
+  animation: calm-fade 180ms ease-out both;
+}
+
+/* Invalid fields: red ring and text. The message fades in; the field does not move. */
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"] {
+  --tw-ring-color: #dc2626 !important;
+  color: var(--color-ink);
+}
+
+/* Controls never run attention-seeking motion, even if a utility is added later. */
+button,
+input,
+textarea,
+select {
+  animation: none !important;
+}
+.animate-spin {
+  animation: spin 1s linear infinite !important;
+}
+.animate-bounce,
+.animate-pulse,
+.animate-shake,
+.animate-wiggle,
+.animate-jiggle,
+.animate-wobble,
+.animate-headShake,
+.animate-head-shake,
+.shake,
+.wiggle,
+.jiggle,
+.wobble,
+.headShake,
+.head-shake {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .pulse-ring,
-  .slide-up,
-  .skeleton {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
   }
 }

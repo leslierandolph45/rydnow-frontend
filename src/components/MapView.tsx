@@ -38,7 +38,7 @@ function riderIcon(heading = 0) {
     iconSize: [44, 44],
     iconAnchor: [22, 22],
     html: `<div style="width:44px;height:44px;position:relative">
-      <span class="pulse-ring" style="position:absolute;inset:6px;border-radius:999px;background:rgba(245,176,0,.45)"></span>
+      <span style="position:absolute;inset:6px;border-radius:999px;background:rgba(245,176,0,.45)"></span>
       <div style="position:absolute;inset:4px;border-radius:999px;background:#0B1E5B;border:3px solid #FFC83D;display:flex;align-items:center;justify-content:center;transform:rotate(${heading}deg);box-shadow:0 6px 14px rgba(11,30,91,.45)">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#FFC83D" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M15 5h3l2.5 6M5.5 17 9 10.5h6l3.5 6.5M12 10.5 10.5 6H8"/></svg>
       </div></div>`,
