@@ -107,6 +107,7 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
       setPicking(false);
       if (!res.available || res.place?.lat == null || res.place.lng == null) {
         setErr("Couldn't load that place. Try again or choose it on the map.");
+        requestAnimationFrame(() => document.getElementById("place-search")?.focus());
         return;
       }
       onPick({ address: res.place.address || r.address, lat: res.place.lat, lng: res.place.lng, landmark: r.name, ghana_post_gps: "", directions: "" });
@@ -117,8 +118,16 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
   function confirmPin() {
     const c = center ?? (initial?.lat != null ? { lat: initial.lat, lng: initial.lng! } : pos);
     if (!c) return setErr("Move the map to place the pin.");
-    if (address.trim().length < 3) return setErr("Add a short description so the rider can find you, e.g. “Blue gate opposite Total, Madina”.");
-    if (gps && !GHANA_POST_RE.test(gps.trim())) return setErr("GhanaPostGPS looks like GA-123-4567.");
+    if (address.trim().length < 3) {
+      setErr("Add a short description so the rider can find you, e.g. “Blue gate opposite Total, Madina”.");
+      requestAnimationFrame(() => document.getElementById("pp-address")?.focus());
+      return;
+    }
+    if (gps && !GHANA_POST_RE.test(gps.trim())) {
+      setErr("GhanaPostGPS looks like GA-123-4567.");
+      requestAnimationFrame(() => document.getElementById("pp-gps")?.focus());
+      return;
+    }
     onPick({ address: address.trim(), lat: Number(c.lat.toFixed(6)), lng: Number(c.lng.toFixed(6)), landmark: landmark.trim(), ghana_post_gps: gps.trim().toUpperCase(), directions: directions.trim() });
   }
 
@@ -132,10 +141,11 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
     <Sheet open={open} onClose={onClose} title={title} label={title} footer={mode === "map" ? <Button block size="lg" onClick={confirmPin}>Use this point</Button> : undefined}>
       {mode === "search" ? (
         <div className="space-y-4 pb-3">
-          <label className="flex h-14 items-center gap-2 rounded-2xl bg-surface px-4 ring-1 ring-line focus-within:ring-2 focus-within:ring-brand-600">
+          <label className={`flex h-14 items-center gap-2 rounded-2xl bg-surface px-4 ring-1 focus-within:ring-2 ${err?.startsWith("Couldn't load that place") ? "ring-red-600 focus-within:ring-red-600" : "ring-line focus-within:ring-brand-600"}`}>
             <Search className="h-5 w-5 text-muted" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a street, place or landmark" className="h-full flex-1 bg-transparent text-[16px] outline-none" aria-label="Search places" />
+            <input id="place-search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a street, place or landmark" aria-invalid={err?.startsWith("Couldn't load that place") ? true : undefined} aria-label="Search places" className="h-full flex-1 bg-transparent text-[16px] outline-none" />
           </label>
+          {err?.startsWith("Couldn't load that place") && <Notice tone="red">{err}</Notice>}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -221,14 +231,14 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
             <Map height={260} picker={{ onMove: setCenter, initial: center ?? (initial?.lat != null ? { lat: initial.lat, lng: initial.lng! } : pos), label: "Drag the map to the exact spot" }} me={pos} />
           </div>
           <Field label="Describe this place" htmlFor="pp-address">
-            <Input id="pp-address" value={address} onChange={(e) => { setAddressLocked(true); setAddress(e.target.value); }} placeholder="e.g. Blue gate, Madina Zongo Junction" />
+            <Input id="pp-address" aria-invalid={!!err && /description/i.test(err) ? true : undefined} value={address} onChange={(e) => { setAddressLocked(true); setAddress(e.target.value); }} placeholder="e.g. Blue gate, Madina Zongo Junction" />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Landmark (optional)" htmlFor="pp-landmark">
               <Input id="pp-landmark" value={landmark} onChange={(e) => setLandmark(e.target.value)} placeholder="Opposite Total" />
             </Field>
             <Field label="GhanaPostGPS (optional)" htmlFor="pp-gps">
-              <Input id="pp-gps" value={gps} onChange={(e) => setGps(e.target.value.toUpperCase())} placeholder="GA-123-4567" autoCapitalize="characters" />
+              <Input id="pp-gps" aria-invalid={!!err && /GhanaPostGPS/i.test(err) ? true : undefined} value={gps} onChange={(e) => setGps(e.target.value.toUpperCase())} placeholder="GA-123-4567" autoCapitalize="characters" />
             </Field>
           </div>
           <Field label="Directions for the rider (optional)" htmlFor="pp-dir">
