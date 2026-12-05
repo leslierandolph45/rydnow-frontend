@@ -35,7 +35,7 @@ export type PlaceDetails = {
   } | null;
 };
 
-const OSM_ID = /^osm:(?<lat>-?\d+(?:\.\d+)?),(?<lng>-?\d+(?:\.\d+)?):(?<label>[A-Za-z0-9_-]*)$/;
+const OSM_ID = /^osm:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?):([A-Za-z0-9_-]*)$/;
 
 export function unresolvedPointMessage(kind: PointKind = "pickup"): string {
   if (kind === "dropoff") return "We couldn't find that drop-off on the map. Pick it again or move the pin.";
@@ -76,8 +76,8 @@ export function encodeOsmPlaceId(lat: number, lng: number, label: string): strin
 
 export function coordsFromOsmId(id: unknown): { lat: number; lng: number } | null {
   const match = OSM_ID.exec(String(id ?? "").trim());
-  if (!match?.groups) return null;
-  return readCoords({ lat: match.groups.lat, lng: match.groups.lng });
+  if (!match) return null;
+  return readCoords({ lat: match[1], lng: match[2] });
 }
 
 /** Coordinates already on the hit: lat/lng fields, or the ones packed into an OSM id. */

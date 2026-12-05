@@ -189,7 +189,7 @@ export type WalletTx = { id: number; reference: string; type: string; amount: st
 
 export type Landmark = { id: number; name: string; address: string; landmark: string; directions: string; ghana_post_gps: string; lat: number; lng: number; is_default: boolean; created_at?: string };
 export type PlaceResult = {
-  source: "saved" | "landmark" | "google";
+  source: "saved" | "landmark" | "google" | "osm";
   id: number | string;
   name: string;
   address: string;
@@ -200,7 +200,7 @@ export type PlaceResult = {
   lng: number | null;
   secondary?: string;
 };
-export type GeoPlace = { source: "google"; id: string; address: string; lat: number; lng: number };
+export type GeoPlace = { source: "google" | "osm"; id: string; address: string; lat: number; lng: number };
 export type GeoAutocompleteResponse = { available: boolean; results: PlaceResult[] };
 export type GeoPlaceResponse = { available: boolean; place: GeoPlace | null };
 export type GeoReverseResponse = { available: boolean; name: string; address: string; area: string };

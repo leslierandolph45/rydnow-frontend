@@ -4,7 +4,8 @@ import { Home, Landmark as LandmarkIcon, LocateFixed, MapPin, Search, Star } fro
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { GHANA_POST_RE } from "@/lib/format";
-import type { PlaceResult, Point } from "@/lib/types";
+import { coordsOfResult, resolvePickedPlace, type PointKind } from "@/lib/place";
+import type { GeoPlaceResponse, PlaceResult, Point } from "@/lib/types";
 import { Map } from "./Map";
 import { useLocation, useQuery } from "./providers";
 import { Button, Field, Input, Notice, Sheet, Skeleton } from "./ui";
@@ -18,7 +19,7 @@ function resultKey(r: PlaceResult) {
   return (r.name || "").trim().toLowerCase();
 }
 
-export function PlaceField({ label, value, onPick, tone = "blue", placeholder }: { label: string; value: Point | null; onPick: (p: Point) => void; tone?: "blue" | "gold" | "stop"; placeholder: string }) {
+export function PlaceField({ label, value, onPick, tone = "blue", placeholder, kind = "place" }: { label: string; value: Point | null; onPick: (p: Point) => void; tone?: "blue" | "gold" | "stop"; placeholder: string; kind?: PointKind }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -30,12 +31,12 @@ export function PlaceField({ label, value, onPick, tone = "blue", placeholder }:
           {value?.landmark && <span className="block truncate text-xs text-muted">Near {value.landmark}</span>}
         </span>
       </button>
-      <PlacePicker open={open} onClose={() => setOpen(false)} title={label} initial={value} onPick={(p) => (onPick(p), setOpen(false))} />
+      <PlacePicker open={open} onClose={() => setOpen(false)} title={label} initial={value} kind={kind} onPick={(p) => (onPick(p), setOpen(false))} />
     </>
   );
 }
 
-export function PlacePicker({ open, onClose, title, initial, onPick }: { open: boolean; onClose: () => void; title: string; initial: Point | null; onPick: (p: Point) => void }) {
+export function PlacePicker({ open, onClose, title, initial, onPick, kind = "place" }: { open: boolean; onClose: () => void; title: string; initial: Point | null; onPick: (p: Point) => void; kind?: PointKind }) {
   const [mode, setMode] = useState<"search" | "map">("search");
   const [q, setQ] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -98,21 +99,30 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
   const searching = Boolean((results.loading && !results.data) || (debounced.length >= 2 && google.loading && !google.data && merged.length === 0));
 
   async function pickResult(r: PlaceResult) {
-    if (r.source === "google") {
-      setPicking(true);
-      setErr(null);
+    setPicking(true);
+    setErr(null);
+    const id = String(r.id ?? "");
+    let details: GeoPlaceResponse | null = null;
+    // OSM ids already contain coordinates. Google needs a details call, then an OSM fallback.
+    if (id && (r.source === "google" || !coordsOfResult(r))) {
       const session = sessionRef.current;
-      const res = await api.geo.place(String(r.id), session);
-      sessionRef.current = newSession();
-      setPicking(false);
-      if (!res.available || res.place?.lat == null || res.place.lng == null) {
-        setErr("Couldn't load that place. Try again or choose it on the map.");
-        return;
+      details = await api.geo.place(id, session);
+      if (r.source === "google") sessionRef.current = newSession();
+    }
+    let resolved = resolvePickedPlace(r, details, [], kind);
+    if (!resolved.ok && r.source === "google") {
+      const q = (r.address || r.name || "").trim();
+      if (q.length >= 2) {
+        const found = await api.geo.autocomplete(q, pos, sessionRef.current);
+        resolved = resolvePickedPlace(r, details, found.results ?? [], kind);
       }
-      onPick({ address: res.place.address || r.address, lat: res.place.lat, lng: res.place.lng, landmark: r.name, ghana_post_gps: "", directions: "" });
+    }
+    setPicking(false);
+    if (!resolved.ok) {
+      setErr(resolved.error);
       return;
     }
-    onPick({ address: r.address || r.name, lat: r.lat ?? null, lng: r.lng ?? null, landmark: r.landmark || (r.source === "landmark" ? r.name : ""), ghana_post_gps: r.ghana_post_gps, directions: r.directions });
+    onPick(resolved.point);
   }
   function confirmPin() {
     const c = center ?? (initial?.lat != null ? { lat: initial.lat, lng: initial.lng! } : pos);
@@ -134,7 +144,7 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
         <div className="space-y-4 pb-3">
           <label className="flex h-14 items-center gap-2 rounded-2xl bg-surface px-4 ring-1 ring-line focus-within:ring-2 focus-within:ring-brand-600">
             <Search className="h-5 w-5 text-muted" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a street, place or landmark" className="h-full flex-1 bg-transparent text-[16px] outline-none" aria-label="Search places" />
+            <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setErr(null); }} placeholder="Search a street, place or landmark" className="h-full flex-1 bg-transparent text-[16px] outline-none" aria-label="Search places" />
           </label>
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -161,6 +171,11 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
               <MapPin className="h-5 w-5" /> Choose on map
             </button>
           </div>
+          {err && (
+            <div role="alert">
+              <Notice tone="red">{err}</Notice>
+            </div>
+          )}
           {debounced.length > 0 && (
             <section aria-label="Search results">
               {searching ? (
@@ -183,7 +198,7 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
                       </li>
                     ))}
                   </ul>
-                  {googleResults.length > 0 && (
+                  {merged.some((r) => r.source === "google") && (
                     <p className="mt-2 text-right text-[11px] font-medium tracking-wide text-muted" aria-label="Powered by Google">
                       Powered by Google
                     </p>
@@ -202,7 +217,14 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
               <ul className="divide-y divide-line rounded-2xl bg-white ring-1 ring-line">
                 {saved.data!.map((s) => (
                   <li key={s.id}>
-                    <button type="button" onClick={() => onPick({ address: s.address || s.name, lat: s.lat, lng: s.lng, landmark: s.landmark, ghana_post_gps: s.ghana_post_gps, directions: s.directions })} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
+                    <button type="button" onClick={() => {
+                      const resolved = resolvePickedPlace({ ...s, source: "saved" }, null, [], kind);
+                      if (!resolved.ok) {
+                        setErr(resolved.error);
+                        return;
+                      }
+                      onPick(resolved.point);
+                    }} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
                       {s.is_default ? <Home className="h-5 w-5 text-brand-700" /> : <Star className="h-5 w-5 text-gold-500" />}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold">{s.name}</span>

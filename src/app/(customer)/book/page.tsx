@@ -8,6 +8,7 @@ import { PlaceField } from "@/components/PlacePicker";
 import { useConfig, useLocation, useQuery, useToast } from "@/components/providers";
 import { Badge, Button, Card, Field, Input, Notice, Segmented, ServiceIcon, Skeleton, Textarea, TopBar } from "@/components/ui";
 import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
+import { pickupChoiceError } from "@/lib/place";
 import { appUrl, money, NETWORK_LABEL, normalisePhone, service } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Point, Quote, QuoteRequest, ServiceKey, StopInput } from "@/lib/types";
@@ -152,7 +153,8 @@ function BookInner() {
   const left = expiresAt ? Math.max(0, Math.round((expiresAt - now) / 1000)) : 0;
 
   function validate(): string | null {
-    if (!pickup || pickup.lat == null) return svc === "waste-bin" ? "Choose where we should collect." : "Choose your pickup point.";
+    const pickupErr = pickupChoiceError(pickup, svc === "waste-bin");
+    if (pickupErr) return pickupErr;
     if (svc !== "waste-bin" && (!dropoff || dropoff.lat == null)) return "Choose where you're going.";
     const emptyStop = activeStops.findIndex((x) => !x.point || x.point.lat == null);
     if (emptyStop >= 0) return `Choose where stop ${emptyStop + 1} is, or remove it.`;
@@ -497,7 +499,7 @@ function BookInner() {
       </div>
 
       <div className="mt-3 space-y-2">
-        <PlaceField label={svc === "waste-bin" ? "Collect from" : t("book.pickup")} value={pickup} onPick={setPickup} placeholder={t("home.whereFrom")} />
+        <PlaceField kind="pickup" label={svc === "waste-bin" ? "Collect from" : t("book.pickup")} value={pickup} onPick={setPickup} placeholder={t("home.whereFrom")} />
         {activeStops.map((st, i) => (
           <div key={st.key} className="rounded-2xl bg-surface p-2 ring-1 ring-line" data-testid={`stop-row-${i + 1}`}>
             <div className="flex items-center gap-1.5">

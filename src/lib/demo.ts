@@ -3,6 +3,7 @@
 // are SAMPLE DATA — the app shows a "Demo data" banner whenever this file is in use.
 // Prices mirror the backend's seeded PLACEHOLDER tariffs; they are not live Rydnow prices.
 import { ApiError } from "./api";
+import { coordsFromOsmId, encodeOsmPlaceId } from "./place";
 import type * as T from "./types";
 
 type Q = Record<string, string | number | boolean | undefined | null>;
@@ -80,6 +81,11 @@ const LANDMARKS: T.PlaceResult[] = [
   { source: "landmark", id: 7, name: "Circle (Kwame Nkrumah Interchange)", address: "Kwame Nkrumah Circle", landmark: "Circle overpass", directions: "", ghana_post_gps: "", lat: 5.5717, lng: -0.2148 },
 ];
 
+const OSM_PLACES: { name: string; address: string; secondary: string; lat: number; lng: number }[] = [
+  { name: "Ankpa Kooko Abbey Street", address: "Madina, Ankpa Kooko Abbey Street, North Legon", secondary: "Madina, Accra", lat: 5.681234, lng: -0.163456 },
+  { name: "Captain Street", address: "Captain Street, East Legon Hills, Greater Accra", secondary: "East Legon Hills", lat: 5.650112, lng: -0.148903 },
+];
+
 const GOOGLE_PLACES: { id: string; name: string; address: string; secondary: string; lat: number; lng: number }[] = [
   { id: "ChIJ_kaneshieMarket01", name: "Kaneshie Market", address: "Kaneshie Market, Winneba Rd, Accra", secondary: "Accra, Ghana", lat: 5.5662, lng: -0.2344 },
   { id: "ChIJ_accraMall01", name: "Accra Mall", address: "Accra Mall, Tetteh Quarshie Interchange, Accra", secondary: "Spintex, Accra", lat: 5.6225, lng: -0.173 },
@@ -91,6 +97,7 @@ const GOOGLE_PLACES: { id: string; name: string; address: string; secondary: str
   { id: "ChIJ_37Hospital01", name: "37 Military Hospital", address: "37 Military Hospital, Accra", secondary: "Accra, Ghana", lat: 5.586, lng: -0.182 },
   { id: "ChIJ_achimotaMall01", name: "Achimota Mall", address: "Achimota Mall, Accra", secondary: "Achimota, Accra", lat: 5.623, lng: -0.232 },
   { id: "ChIJ_kotokaAirport01", name: "Kotoka International Airport", address: "Kotoka International Airport, Accra", secondary: "Accra, Ghana", lat: 5.6052, lng: -0.1668 },
+  { id: "ChIJ_details_fail", name: "Closed Billing Gate", address: "Closed Billing Gate, Accra", secondary: "Accra, Ghana", lat: 5.603, lng: -0.187 },
 ];
 
 type Bk = T.Booking & { _created: number; _sim?: boolean; _customerSide?: boolean };
@@ -548,12 +555,19 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     out = { results: [...saved, ...LANDMARKS].filter((p) => !q || `${p.name} ${p.address} ${p.ghana_post_gps}`.toLowerCase().includes(q)).slice(0, 12) };
   } else if (path === "/geo/autocomplete/") {
     const q = String(query.q || "").toLowerCase().trim();
-    const results: T.PlaceResult[] = !q || q.length < 2 ? [] : GOOGLE_PLACES.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(q)).slice(0, 6).map((p) => ({ source: "google" as const, id: p.id, name: p.name, address: p.address, secondary: p.secondary, landmark: p.name, directions: "", ghana_post_gps: "", lat: null, lng: null }));
-    out = { available: true, results };
+    const googleHits: T.PlaceResult[] = !q || q.length < 2 ? [] : GOOGLE_PLACES.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(q)).slice(0, 6).map((p) => ({ source: "google" as const, id: p.id, name: p.name, address: p.address, secondary: p.secondary, landmark: p.name, directions: "", ghana_post_gps: "", lat: null, lng: null }));
+    const osmHits: T.PlaceResult[] = !q || q.length < 2 ? [] : OSM_PLACES.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(q)).slice(0, 6).map((p) => ({ source: "osm" as const, id: encodeOsmPlaceId(p.lat, p.lng, p.address), name: p.name, address: p.address, secondary: p.secondary, landmark: "", directions: "", ghana_post_gps: "", lat: null, lng: null }));
+    out = { available: true, results: [...googleHits, ...osmHits].slice(0, 6) };
   } else if ((x = m(/^\/geo\/place\/([^/]+)\/$/))) {
     const id = decodeURIComponent(x[1]!);
-    const p = GOOGLE_PLACES.find((g) => g.id === id);
-    out = p ? { available: true, place: { source: "google", id: p.id, address: p.address, lat: p.lat, lng: p.lng } } : fail(404, "We could not find that place.");
+    if (id === "ChIJ_details_fail") out = { available: false, place: null };
+    else if (id.startsWith("osm:")) {
+      const coords = coordsFromOsmId(id);
+      out = coords ? { available: true, place: { source: "osm" as const, id, address: "", lat: coords.lat, lng: coords.lng } } : { available: false, place: null };
+    } else {
+      const p = GOOGLE_PLACES.find((g) => g.id === id);
+      out = p ? { available: true, place: { source: "google" as const, id: p.id, address: p.address, lat: p.lat, lng: p.lng } } : fail(404, "We could not find that place.");
+    }
   } else if (path === "/geo/reverse/") {
     out = { available: true, name: "Independence Avenue", address: "Independence Ave, Accra", area: "Accra" } satisfies T.GeoReverseResponse;
   } else if (path === "/landmarks/") {
