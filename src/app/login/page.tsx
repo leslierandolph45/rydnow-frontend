@@ -13,6 +13,7 @@ import { useT } from "@/lib/i18n";
 
 type Mode = "login" | "register";
 type Step = "phone" | "code";
+type SignupRole = "customer" | "rider" | "both";
 
 function OtpBoxes({ value, onChange, onDone, invalid }: { value: string; onChange: (v: string) => void; onDone: (v: string) => void; invalid?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -50,11 +51,11 @@ function LoginInner() {
   const sp = useSearchParams();
   const router = useRouter();
   const toast = useToast();
-  const { signIn, me, role: myRole, loading } = useAuth();
+  const { signIn, switchRole, me, role: myRole, loading } = useAuth();
   const { t } = useT();
   const as = sp.get("as");
-  const [mode, setMode] = useState<Mode>(as === "customer" || as === "rider" ? "register" : "login");
-  const [role, setRole] = useState<"customer" | "rider">(as === "rider" ? "rider" : "customer");
+  const [mode, setMode] = useState<Mode>(as === "customer" || as === "rider" || as === "both" ? "register" : "login");
+  const [role, setRole] = useState<SignupRole>(as === "rider" ? "rider" : as === "both" ? "both" : "customer");
   const [step, setStep] = useState<Step>("phone");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
@@ -62,6 +63,7 @@ function LoginInner() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [noAccount, setNoAccount] = useState(false);
+  const [existingAccount, setExistingAccount] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   const e164 = normalisePhone(phone);
   const next = sp.get("next");
@@ -76,9 +78,24 @@ function LoginInner() {
 
   useEffect(() => {
     if (loading || !me) return;
+    const hasC = !!me.customer_profile;
+    const hasR = !!me.rider_profile;
+    const want = as === "rider" || as === "customer" ? as : null;
+    if (hasC && hasR && want) {
+      const dest = want === "rider" ? (next?.startsWith("/rider") ? next : "/rider") : next && !next.startsWith("/rider") ? next : "/home";
+      if (myRole !== want) switchRole(want, dest);
+      else router.replace(dest);
+      return;
+    }
+    if (hasC && hasR && next) {
+      const destRole = next.startsWith("/rider") ? "rider" : "customer";
+      if (myRole !== destRole) switchRole(destRole, next);
+      else router.replace(next);
+      return;
+    }
     if (myRole === "rider") router.replace(next?.startsWith("/rider") ? next : "/rider");
     else if (myRole === "customer") router.replace(next && !next.startsWith("/rider") ? next : "/home");
-  }, [loading, me, myRole, router, next]);
+  }, [loading, me, myRole, router, next, as, switchRole]);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -119,17 +136,37 @@ function LoginInner() {
         reportError("This is a staff account. Please use the Rydnow admin dashboard.", "otp");
         return;
       }
-      signIn(res.access, res.refresh, res.role);
+      const openRider = res.role === "rider" || ((role === "rider" || role === "both") && !!res.user.rider_profile);
+      const stored = res.role === "rider" || res.role === "customer" || res.role === "staff" ? res.role : openRider ? "rider" : "customer";
+      signIn(res.access, res.refresh, stored);
       toast("success", mode === "register" ? "Welcome to Rydnow!" : "Signed in");
-      const r = res.user.rider_profile ? "rider" : "customer";
-      router.replace(r === "rider" ? (mode === "register" ? "/rider/onboarding" : next?.startsWith("/rider") ? next : "/rider") : next && !next.startsWith("/rider") ? next : "/home");
+      const dest =
+        mode === "register" && openRider && res.user.rider_profile
+          ? "/rider/onboarding"
+          : stored === "rider"
+            ? next?.startsWith("/rider")
+              ? next
+              : "/rider"
+            : next && !next.startsWith("/rider")
+              ? next
+              : "/home";
+      router.replace(dest);
     } catch (e) {
-      if (e instanceof ApiError && mode === "login" && /no account/i.test(errorMessage(e))) {
+      const message = errorMessage(e);
+      if (e instanceof ApiError && mode === "login" && /no account/i.test(message)) {
         setNoAccount(true);
+        setExistingAccount(false);
         setStep("phone");
         setMode("register");
         setErr(null);
-      } else reportError(errorMessage(e), "otp");
+      } else if (e instanceof ApiError && mode === "register" && /already exists|log in instead/i.test(message)) {
+        setExistingAccount(true);
+        setNoAccount(false);
+        setMode("login");
+        setStep("phone");
+        if (role === "both") setRole("customer");
+        setErr(null);
+      } else reportError(message, "otp");
       setCode("");
     } finally {
       setBusy(false);
@@ -162,15 +199,20 @@ function LoginInner() {
             void sendCode();
           }}
         >
-          <h1 className="text-[28px] font-extrabold leading-tight text-brand-900">{mode === "register" ? (role === "rider" ? "Ride with Rydnow" : "Create your account") : "Welcome back"}</h1>
-          <p className="mt-1 text-muted">{mode === "register" ? "It takes less than a minute." : "Sign in with your phone number."}</p>
+          <h1 className="text-[28px] font-extrabold leading-tight text-brand-900">{mode === "register" ? (role === "rider" ? "Ride with Rydnow" : role === "both" ? "Customer and rider" : "Create your account") : "Welcome back"}</h1>
+          <p className="mt-1 text-muted">{mode === "register" ? (role === "both" ? "Book rides and earn on the same account. It takes less than a minute." : "It takes less than a minute.") : "Sign in with your phone number."}</p>
           {noAccount && (
             <Notice tone="gold" className="mt-4">
               We couldn&apos;t find an account for {prettyPhone(e164)}. Add your name to create one.
             </Notice>
           )}
+          {existingAccount && (
+            <Notice tone="gold" className="mt-4">
+              This number already has an account. Sign in, then open Account and tap Become a rider.
+            </Notice>
+          )}
           <div className="mt-6 space-y-4">
-            {(mode === "register" || DEMO_MODE) && (
+            {mode === "register" ? (
               <Segmented
                 label="I am a"
                 value={role}
@@ -178,8 +220,21 @@ function LoginInner() {
                 options={[
                   { value: "customer", label: "Customer" },
                   { value: "rider", label: "Rider" },
+                  { value: "both", label: "Both" },
                 ]}
               />
+            ) : (
+              DEMO_MODE && (
+                <Segmented
+                  label="I am a"
+                  value={role === "both" ? "customer" : role}
+                  onChange={setRole}
+                  options={[
+                    { value: "customer", label: "Customer" },
+                    { value: "rider", label: "Rider" },
+                  ]}
+                />
+              )
             )}
             <Field label={t("login.phone")} htmlFor="phone">
               <div className={`flex h-14 items-center rounded-2xl bg-white ring-1 focus-within:ring-2 ${phoneInvalid ? "ring-red-600 focus-within:ring-red-600" : "ring-line focus-within:ring-brand-600"}`}>
@@ -210,7 +265,18 @@ function LoginInner() {
             <Button type="submit" variant="gold" size="lg" block loading={busy} disabled={!phone}>
               {t("login.sendCode")}
             </Button>
-            <button type="button" onClick={() => (setMode(mode === "login" ? "register" : "login"), setErr(null), setNoAccount(false))} className="h-12 w-full text-[15px] font-semibold text-brand-700">
+            <button
+              type="button"
+              onClick={() => {
+                const nextMode = mode === "login" ? "register" : "login";
+                if (nextMode === "login" && role === "both") setRole("customer");
+                setMode(nextMode);
+                setErr(null);
+                setNoAccount(false);
+                setExistingAccount(false);
+              }}
+              className="h-12 w-full text-[15px] font-semibold text-brand-700"
+            >
               {mode === "login" ? "New to Rydnow? Create an account" : "I already have an account"}
             </button>
             <p className="text-center text-xs text-muted">By continuing you agree to Rydnow&apos;s terms and privacy notice. We&apos;ll send one SMS; normal rates may apply.</p>
