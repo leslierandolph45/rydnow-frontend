@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Rydnow">
+  <defs>
+    <linearGradient id="rdBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A56E8"/>
+      <stop offset="1" stop-color="#0E2577"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#rdBg)"/>
+  <path d="M7 41h7M5 47h9" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>
+  <path d="M19 47c9 0 9-12 16-14s7-10 11-13" fill="none" stroke="#FFC83D" stroke-width="5.5" stroke-linecap="round"/>
+  <circle cx="19" cy="47" r="5" fill="#FFFFFF"/>
+  <circle cx="19" cy="47" r="2" fill="#1739A8"/>
+  <path d="M47 9.5c-5.2 0-9 3.9-9 8.8 0 6.4 9 14.2 9 14.2s9-7.8 9-14.2c0-4.9-3.8-8.8-9-8.8z" fill="#FFFFFF"/>
+  <circle cx="47" cy="18.4" r="3.4" fill="#F5B000"/>
+</svg>

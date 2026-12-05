@@ -1,0 +1,311 @@
+"use client";
+
+import { Camera, ChevronRight, Flame, MapPin, Megaphone, Navigation, Power, Star, TrendingUp } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAction, useAuth, useConfig, useLocation, useQuery, useToast } from "@/components/providers";
+import { Badge, Button, Card, Countdown, Notice, ServiceIcon, Skeleton } from "@/components/ui";
+import { api, errorMessage } from "@/lib/api";
+import { money, PAYMENT_LABEL, service } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import { ACTION_HREF, ACTION_LABEL } from "@/lib/rider";
+import type { Offer } from "@/lib/types";
+
+function OfferCard({ offer, total, onAccept, onDecline, busy }: { offer: Offer; total: number; onAccept: () => void; onDecline: () => void; busy: string | null }) {
+  const { t } = useT();
+  const [left, setLeft] = useState(offer.seconds_left);
+  useEffect(() => {
+    const end = Date.now() + offer.seconds_left * 1000;
+    const id = setInterval(() => setLeft(Math.max(0, Math.round((end - Date.now()) / 1000))), 250);
+    return () => clearInterval(id);
+  }, [offer.id, offer.seconds_left]);
+  const meta = service(offer.service_type);
+  const dist = offer.estimated_distance_km ?? (offer.distance_km ? Number(offer.distance_km) : null);
+  return (
+    <div className="fixed inset-0 z-[1600] flex items-end justify-center bg-brand-900/50 backdrop-blur-[2px] sm:items-center" role="alertdialog" aria-modal="true" aria-labelledby="offer-title">
+      <div className="slide-up w-full max-w-lg rounded-t-[28px] bg-white p-5 pb-safe shadow-2xl sm:rounded-[28px]">
+        <div className="flex items-center gap-3">
+          <ServiceIcon value={offer.service_type} size={48} />
+          <div className="flex-1">
+            <p id="offer-title" className="text-xs font-bold uppercase tracking-wider text-gold-700">
+              {t("rider.newJob")} · {meta.short}
+            </p>
+            <p className="text-3xl font-extrabold text-brand-900" data-testid="offer-fare">{money(offer.fare)}</p>
+            <p className="text-sm text-muted">
+              {PAYMENT_LABEL[offer.payment_method] ?? offer.payment_method}
+              {dist != null ? ` · ${dist.toFixed(1)} km trip` : ""}
+            </p>
+          </div>
+          <Countdown seconds={left} total={total} size={68} />
+        </div>
+        <ol className="relative mt-4 space-y-3 border-l-2 border-dashed border-line pl-4">
+          <li>
+            <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full bg-brand-700" />
+            <p className="text-xs font-semibold uppercase text-muted">Pickup</p>
+            <p className="font-semibold">{offer.pickup}</p>
+            {offer.pickup_landmark && <p className="text-xs text-muted">Near {offer.pickup_landmark}</p>}
+          </li>
+          {(offer.stops ?? []).map((st) => (
+            <li key={st.order}>
+              <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full border-2 border-brand-900 bg-white" />
+              <p className="text-xs font-semibold uppercase text-muted">Stop {st.order}</p>
+              <p className="font-semibold">{st.address}</p>
+            </li>
+          ))}
+          {offer.destination && (
+            <li>
+              <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full bg-gold-400" />
+              <p className="text-xs font-semibold uppercase text-muted">Drop-off</p>
+              <p className="font-semibold">{offer.destination}</p>
+            </li>
+          )}
+        </ol>
+        {offer.stops?.length ? <Badge tone="blue" className="mr-2 mt-3">{offer.stops.length} stop{offer.stops.length > 1 ? "s" : ""} on the way</Badge> : null}
+        {offer.service_type === "parcel" && offer.details?.size ? <Badge tone="gold" className="mt-3">Parcel size: {String(offer.details.size)}</Badge> : null}
+        {offer.service_type === "waste-bin" && offer.details?.bin_count ? <Badge tone="green" className="mt-3">{String(offer.details.bin_count)} bin(s)</Badge> : null}
+        <div className="mt-5 grid grid-cols-[1fr_2fr] gap-2">
+          <Button variant="secondary" size="lg" onClick={onDecline} loading={busy === "decline"} disabled={!!busy}>
+            {t("rider.decline")}
+          </Button>
+          <Button variant="gold" size="lg" onClick={onAccept} loading={busy === "accept"} disabled={!!busy || left <= 0} data-testid="accept-offer">
+            {t("rider.accept")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function RiderHome() {
+  const { me } = useAuth();
+  const { config } = useConfig();
+  const router = useRouter();
+  const toast = useToast();
+  const { t } = useT();
+  const { busy, run } = useAction();
+  const status = useQuery(() => api.rider.status(), [], { pollMs: 20000 });
+  const online = !!status.data?.is_online;
+  const { pos, denied } = useLocation(online);
+  const offers = useQuery(() => api.rider.offers(), [], { pollMs: 3000, enabled: online });
+  const jobs = useQuery(() => api.rider.jobs(), [], { pollMs: 10000 });
+  const today = useQuery(() => api.rider.earnings("day"), []);
+  const news = useQuery(() => api.rider.announcements(), []);
+  const [hidden, setHidden] = useState<number[]>([]);
+  const offer = offers.data?.find((o) => !hidden.includes(o.id) && o.seconds_left > 0) ?? null;
+  const selfieRef = useRef<HTMLInputElement>(null);
+  const name = (me?.rider_profile?.full_name || "").split(" ")[0];
+  const s = status.data;
+  const active = jobs.data?.[0];
+
+  // Share location while online (every 15 s).
+  const posRef = useRef(pos);
+  useEffect(() => {
+    posRef.current = pos;
+  }, [pos]);
+  useEffect(() => {
+    if (!online) return;
+    const ping = () => posRef.current && void api.rider.ping({ lat: posRef.current.lat, lng: posRef.current.lng }).catch(() => {});
+    ping();
+    const id = setInterval(ping, 15000);
+    return () => clearInterval(id);
+  }, [online]);
+
+  // Vibrate on a new offer.
+  const lastOffer = useRef<number | null>(null);
+  useEffect(() => {
+    if (offer && offer.id !== lastOffer.current) {
+      lastOffer.current = offer.id;
+      if ("vibrate" in navigator) navigator.vibrate?.([200, 100, 200]);
+    }
+  }, [offer]);
+
+  const toggle = useCallback(async () => {
+    if (!s) return;
+    if (online) {
+      const r = await run("toggle", () => api.rider.goOffline(), "You're offline");
+      if (r) status.reload();
+    } else {
+      if (s.selfie_required) {
+        // The backend refuses to go online without a current selfie; ask for it instead of failing.
+        toast("info", "Take a quick selfie first, then you'll go online.");
+        selfieRef.current?.click();
+        return;
+      }
+      const r = await run("toggle", () => api.rider.goOnline(pos?.lat, pos?.lng), "You're online — jobs will appear here");
+      if (r) status.reload();
+    }
+  }, [s, online, run, pos, status, toast]);
+
+  async function accept() {
+    if (!offer) return;
+    const b = await run("accept", () => api.rider.accept(offer.id), "Job accepted");
+    if (b) router.push(`/rider/job/${b.id}`);
+    else {
+      setHidden((h) => [...h, offer.id]);
+      offers.reload();
+    }
+  }
+  async function decline() {
+    if (!offer) return;
+    setHidden((h) => [...h, offer.id]);
+    await run("decline", () => api.rider.decline(offer.id, "declined_in_app"));
+  }
+  async function selfie(file: File) {
+    try {
+      await api.rider.uploadSelfie(file);
+      toast("success", "Selfie sent. Thanks!");
+      if (!online) await run("toggle", () => api.rider.goOnline(pos?.lat, pos?.lng), "You're online — jobs will appear here");
+      status.reload();
+    } catch (e) {
+      toast("error", errorMessage(e));
+    }
+  }
+
+  const blockers = (s?.readiness.blockers ?? []).filter((b) => b.code !== "offline" && b.code !== "busy");
+  const canGo = !!s?.readiness.can_go_online && (s?.wallet.eligible ?? false);
+
+  return (
+    <div className="space-y-4 pt-3">
+      <header className="flex items-center justify-between">
+        <div>
+          <p className="text-sm text-muted">Hi {name || "rider"}</p>
+          <h1 className="text-2xl font-extrabold text-brand-900">{online ? t("rider.online") : t("rider.offline")}</h1>
+        </div>
+        {s && (
+          <Link href="/rider/earnings" className="flex items-center gap-1 rounded-full bg-gold-100 px-3 py-1.5 text-sm font-bold text-gold-800">
+            <Star className="h-4 w-4 fill-gold-500 text-gold-500" /> {s.stats.rating_average ? s.stats.rating_average.toFixed(1) : "New"} · {s.tier.label}
+          </Link>
+        )}
+      </header>
+
+      {status.loading ? (
+        <Skeleton className="h-56 rounded-3xl" />
+      ) : s ? (
+        <div className={`relative overflow-hidden rounded-3xl p-5 text-white shadow-lg ${online ? "bg-gradient-to-br from-brand-700 to-brand-900" : "bg-gradient-to-br from-slate-600 to-slate-800"}`}>
+          {online && (
+            <div className="absolute right-5 top-5 flex h-3 w-3">
+              <span className="pulse-ring absolute inset-0 rounded-full bg-emerald-400" />
+              <span className="relative h-3 w-3 rounded-full bg-emerald-400" />
+            </div>
+          )}
+          <p className="text-sm text-white/75">{online ? (active ? "You have a job in progress" : t("rider.waiting")) : canGo ? "Go online to start getting jobs" : "You can't go online yet"}</p>
+          <button
+            type="button"
+            onClick={() => void toggle()}
+            disabled={busy === "toggle" || (!online && !canGo)}
+            data-testid="online-toggle"
+            aria-pressed={online}
+            className={`mx-auto mt-5 flex h-32 w-32 flex-col items-center justify-center rounded-full text-lg font-extrabold shadow-xl ring-8 transition active:scale-95 disabled:opacity-50 ${online ? "bg-white text-brand-800 ring-white/20" : "bg-gold-400 text-brand-900 ring-gold-400/30"}`}
+          >
+            <Power className="h-9 w-9" />
+            {online ? t("rider.goOffline") : t("rider.goOnline")}
+          </button>
+          <div className="mt-5 grid grid-cols-3 gap-2 text-center text-sm">
+            <div>
+              <p className="text-xl font-extrabold">{money(today.data?.net_earnings ?? "0")}</p>
+              <p className="text-white/70">{t("rider.today")}</p>
+            </div>
+            <div>
+              <p className="text-xl font-extrabold">{today.data?.trips ?? 0}</p>
+              <p className="text-white/70">Trips</p>
+            </div>
+            <div>
+              <p className="text-xl font-extrabold">{s.stats.acceptance_rate != null ? `${Math.round(s.stats.acceptance_rate)}%` : "—"}</p>
+              <p className="text-white/70">Acceptance</p>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <Notice tone="red">{status.error}</Notice>
+      )}
+
+      {online && denied && <Notice tone="gold" icon={<MapPin className="h-5 w-5" />}>Turn on location so customers nearby can find you.</Notice>}
+
+      {s?.selfie_required && (
+        <Card className="flex items-center gap-3 ring-2 ring-gold-300">
+          <Camera className="h-8 w-8 text-gold-600" />
+          <div className="flex-1">
+            <p className="font-bold">Quick selfie check</p>
+            <p className="text-sm text-muted">Take a selfie so customers know it&apos;s really you.</p>
+          </div>
+          <Button size="sm" variant="gold" onClick={() => selfieRef.current?.click()}>
+            Take selfie
+          </Button>
+          <input ref={selfieRef} type="file" accept="image/*" capture="user" className="hidden" onChange={(e) => e.target.files?.[0] && void selfie(e.target.files[0])} />
+        </Card>
+      )}
+
+      {active && (
+        <Link href={`/rider/job/${active.id}`} className="flex items-center gap-3 rounded-3xl bg-gold-400 p-4 text-brand-900 shadow">
+          <Navigation className="h-7 w-7" />
+          <div className="flex-1">
+            <p className="text-xs font-bold uppercase">Current job · {active.reference}</p>
+            <p className="font-bold">{active.status_message || active.pickup.address}</p>
+          </div>
+          <ChevronRight className="h-5 w-5" />
+        </Link>
+      )}
+
+      {blockers.length > 0 && (
+        <Card className="space-y-2">
+          <p className="font-bold text-ink">To start getting jobs</p>
+          <ul className="space-y-2">
+            {blockers.map((b) => (
+              <li key={b.code} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" />
+                <span className="flex-1 text-sm">{b.message}</span>
+                {ACTION_HREF[b.action] && (
+                  <Link href={ACTION_HREF[b.action]} className="flex h-9 items-center rounded-xl bg-brand-700 px-3 text-xs font-bold text-white">
+                    {ACTION_LABEL[b.action] ?? "Fix"}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+          {s && !s.wallet.eligible && <p className="text-xs text-muted" data-testid="wallet-low">Your wallet is {money(s.wallet.balance)}. You need at least {money(s.wallet.required_deposit || config?.rider.min_job_deposit)} in it to receive jobs, and the Rydnow fee from cash trips is taken from it. Top up to get jobs again. It stays yours.</p>}
+        </Card>
+      )}
+      {(s?.readiness.warnings.length ?? 0) > 0 && (
+        <div className="space-y-2">
+          {s!.readiness.warnings.map((w) => (
+            <Notice key={w.code} tone="gold">
+              {w.message}{" "}
+              {ACTION_HREF[w.action] && (
+                <Link href={ACTION_HREF[w.action]} className="font-bold underline">
+                  {ACTION_LABEL[w.action] ?? "Fix"}
+                </Link>
+              )}
+            </Notice>
+          ))}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3">
+        <Link href="/rider/demand" className="card flex flex-col gap-2 p-4">
+          <Flame className="h-6 w-6 text-red-500" />
+          <span className="font-bold">Busy areas</span>
+          <span className="text-xs text-muted">Where customers are booking now</span>
+        </Link>
+        <Link href="/rider/earnings" className="card flex flex-col gap-2 p-4">
+          <TrendingUp className="h-6 w-6 text-emerald-600" />
+          <span className="font-bold">Goals</span>
+          <span className="text-xs text-muted">Track your weekly target</span>
+        </Link>
+      </div>
+
+      {(news.data?.length ?? 0) > 0 && (
+        <Link href="/rider/announcements" className="card flex items-center gap-3 p-4">
+          <Megaphone className="h-6 w-6 text-brand-700" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-bold">{news.data![0].title}</p>
+            <p className="truncate text-sm text-muted">{news.data![0].body}</p>
+          </div>
+          <ChevronRight className="h-5 w-5 text-muted" />
+        </Link>
+      )}
+
+      {offer && <OfferCard offer={offer} total={config?.rider.offer_ttl_seconds ?? 45} onAccept={() => void accept()} onDecline={() => void decline()} busy={busy === "accept" || busy === "decline" ? busy : null} />}
+    </div>
+  );
+}

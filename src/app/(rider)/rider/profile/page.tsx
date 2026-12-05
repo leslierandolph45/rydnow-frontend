@@ -1,0 +1,130 @@
+"use client";
+
+import { Camera } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useAction, useAuth, useQuery } from "@/components/providers";
+import { Badge, Button, Card, ErrorState, Field, Input, Section, Select, Skeleton, TopBar } from "@/components/ui";
+import { api } from "@/lib/api";
+import { initials, prettyPhone } from "@/lib/format";
+import { LANGUAGES } from "@/lib/i18n";
+import type { RiderProfile } from "@/lib/types";
+
+const FIELDS: { key: keyof RiderProfile; label: string; type?: string; group: string; placeholder?: string }[] = [
+  { key: "full_name", label: "Full name", group: "You" },
+  { key: "date_of_birth", label: "Date of birth", type: "date", group: "You" },
+  { key: "ghana_card_number", label: "Ghana Card number", group: "You", placeholder: "GHA-000000000-0" },
+  { key: "city", label: "City / town", group: "You", placeholder: "Accra" },
+  { key: "address", label: "Home address", group: "You" },
+  { key: "motorbike_model", label: "Bike make and model", group: "Motorbike", placeholder: "Haojue 125" },
+  { key: "motorbike_plate_number", label: "Plate number", group: "Motorbike", placeholder: "M-24-GR 1234" },
+  { key: "motorbike_color", label: "Colour", group: "Motorbike" },
+  { key: "motorbike_year", label: "Year", type: "number", group: "Motorbike" },
+  { key: "license_number", label: "Licence number", group: "Licence" },
+  { key: "license_expiry_date", label: "Licence expiry", type: "date", group: "Licence" },
+  { key: "emergency_contact_name", label: "Contact name", group: "Emergency contact" },
+  { key: "emergency_contact_phone", label: "Contact phone", type: "tel", group: "Emergency contact" },
+  { key: "emergency_contact_relationship", label: "Relationship", group: "Emergency contact" },
+];
+
+export default function RiderProfilePage() {
+  const { refreshMe } = useAuth();
+  const q = useQuery(() => api.profile.get() as Promise<RiderProfile>, []);
+  const { busy, run } = useAction();
+  const [f, setF] = useState<Record<string, string>>({});
+  const photo = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!q.data) return;
+    const x: Record<string, string> = {};
+    for (const fl of FIELDS) x[fl.key] = q.data[fl.key] == null ? "" : String(q.data[fl.key]);
+    x.gender = q.data.gender || "";
+    x.preferred_language = q.data.preferred_language || "en";
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setF(x);
+  }, [q.data]);
+  async function save() {
+    const body: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(f)) body[k] = k === "motorbike_year" ? (v ? Number(v) : null) : (k.endsWith("_date") || k === "date_of_birth") && !v ? null : v;
+    const r = await run("save", () => api.profile.update(body), "Profile saved");
+    if (r) {
+      q.setData(r as RiderProfile);
+      void refreshMe();
+    }
+  }
+  const p = q.data;
+  const groups = [...new Set(FIELDS.map((x) => x.group))];
+  return (
+    <div className="pb-6">
+      <TopBar title="Profile" back="/rider/account" />
+      {q.loading ? (
+        <Skeleton className="h-96" />
+      ) : q.error || !p ? (
+        <ErrorState message={q.error || ""} onRetry={q.reload} />
+      ) : (
+        <>
+          <Card className="flex items-center gap-4">
+            <button type="button" onClick={() => photo.current?.click()} className="relative" aria-label="Change profile photo">
+              {p.photo_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={p.photo_url} alt="" className="h-20 w-20 rounded-full object-cover ring-4 ring-gold-200" />
+              ) : (
+                <span className="flex h-20 w-20 items-center justify-center rounded-full bg-brand-700 text-2xl font-bold text-white ring-4 ring-gold-200">{initials(p.full_name)}</span>
+              )}
+              <span className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full bg-gold-400 text-brand-900 ring-2 ring-white">
+                <Camera className="h-4 w-4" />
+              </span>
+            </button>
+            <input ref={photo} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && void run("photo", () => api.profile.photo(e.target.files![0]), "Photo updated").then((r) => r && q.setData(r))} />
+            <div className="flex-1">
+              <p className="text-lg font-bold">{p.full_name}</p>
+              <p className="text-sm text-muted">
+                {p.rider_code} · {prettyPhone(p.phone)}
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface">
+                  <div className="h-full rounded-full bg-brand-600" style={{ width: `${p.profile_completion}%` }} />
+                </div>
+                <Badge tone={p.profile_completion >= 100 ? "green" : "gold"}>{p.profile_completion}%</Badge>
+              </div>
+            </div>
+          </Card>
+          {p.profile_missing_fields.length > 0 && <p className="mt-2 text-sm text-muted">Still needed: {p.profile_missing_fields.map((x) => x.replace(/_/g, " ")).join(", ")}.</p>}
+          {groups.map((g) => (
+            <Section key={g} title={g} className="mt-5">
+              <Card className="space-y-3" id={g === "Emergency contact" ? "emergency" : undefined}>
+                {FIELDS.filter((x) => x.group === g).map((x) => (
+                  <Field key={x.key} label={x.label} htmlFor={x.key}>
+                    <Input id={x.key} type={x.type ?? "text"} value={f[x.key] ?? ""} placeholder={x.placeholder} onChange={(e) => setF((s) => ({ ...s, [x.key]: e.target.value }))} className={p.profile_missing_fields.includes(x.key) && !f[x.key] ? "ring-2 ring-gold-400" : ""} />
+                  </Field>
+                ))}
+                {g === "You" && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Gender" htmlFor="gender">
+                      <Select id="gender" value={f.gender ?? ""} onChange={(e) => setF((s) => ({ ...s, gender: e.target.value }))}>
+                        <option value="">Prefer not to say</option>
+                        <option value="male">Male</option>
+                        <option value="female">Female</option>
+                        <option value="other">Other</option>
+                      </Select>
+                    </Field>
+                    <Field label="Language" htmlFor="lang">
+                      <Select id="lang" value={f.preferred_language ?? "en"} onChange={(e) => setF((s) => ({ ...s, preferred_language: e.target.value }))}>
+                        {LANGUAGES.map((l) => (
+                          <option key={l.code} value={l.code}>
+                            {l.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  </div>
+                )}
+              </Card>
+            </Section>
+          ))}
+          <Button block size="lg" className="mt-5" onClick={() => void save()} loading={busy === "save"}>
+            Save profile
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}

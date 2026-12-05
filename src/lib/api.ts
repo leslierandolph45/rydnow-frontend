@@ -1,0 +1,334 @@
+// Typed client for the Rydnow Django API. In demo mode every call is answered by
+// src/lib/demo.ts (same response shapes) instead of the network.
+import type * as T from "./types";
+
+export const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
+// Where the browser sends API calls. Set NEXT_PUBLIC_API_URL (e.g. https://rydnow-backend-33m5.onrender.com)
+// to call Django directly (it must allow this site in CORS_ALLOWED_ORIGINS). Unset = same-origin
+// "/api/..." paths, which next.config.ts rewrites to RYDNOW_API_ORIGIN. NEXT_PUBLIC_* values are
+// inlined at BUILD time, so rebuild/redeploy after changing it. Trailing slashes are stripped here;
+// paths keep theirs exactly (Django URLs end in "/").
+export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
+
+/** Absolute (or same-origin) URL for an API path such as "/api/auth/login/". */
+export function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
+/** Media paths ("/media/...") returned by Django, made absolute when the API is on another origin. */
+export function mediaUrl(src: string | null | undefined): string {
+  if (!src) return "";
+  if (/^(https?:|data:|blob:)/i.test(src)) return src;
+  return `${API_BASE}${src.startsWith("/") ? "" : "/"}${src}`;
+}
+
+const ACCESS_KEY = "rydnow.app.access";
+const REFRESH_KEY = "rydnow.app.refresh";
+const ROLE_KEY = "rydnow.app.role";
+
+export class ApiError extends Error {
+  status: number;
+  body: unknown;
+  constructor(status: number, message: string, body?: unknown) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+  get code(): string {
+    const b = this.body as { code?: string } | undefined;
+    return (b && typeof b === "object" && typeof b.code === "string" && b.code) || "";
+  }
+}
+
+function store(): Storage | null {
+  if (typeof window === "undefined") return null;
+  // localStorage so the installed app keeps people signed in; access tokens are short-lived
+  // and refreshed with the rotating refresh token.
+  return window.localStorage;
+}
+
+export const tokens = {
+  get access() {
+    return store()?.getItem(ACCESS_KEY) ?? null;
+  },
+  get refresh() {
+    return store()?.getItem(REFRESH_KEY) ?? null;
+  },
+  get role(): T.Role | null {
+    return (store()?.getItem(ROLE_KEY) as T.Role | null) ?? null;
+  },
+  set(access: string, refresh?: string, role?: string) {
+    store()?.setItem(ACCESS_KEY, access);
+    if (refresh) store()?.setItem(REFRESH_KEY, refresh);
+    if (role) store()?.setItem(ROLE_KEY, role);
+  },
+  clear() {
+    store()?.removeItem(ACCESS_KEY);
+    store()?.removeItem(REFRESH_KEY);
+    store()?.removeItem(ROLE_KEY);
+  },
+};
+
+const FRIENDLY: Record<string, string> = {
+  quote_expired: "That price has expired. We've fetched a new one — please check and confirm again.",
+  tampered_quote: "Something changed with that price. Please get a new quote.",
+  deposit_required: "Top up your wallet to the minimum deposit to start getting jobs.",
+  balance_below_minimum: "Your wallet is below the minimum deposit. Top up to keep getting jobs. Fees from cash trips are taken from this wallet.",
+  cash_fee_not_covered: "Your wallet cannot cover the Rydnow fee for this cash trip. Top up your wallet, then accept it.",
+  invalid_pin: "That PIN is not right. Please try again.",
+  pin_locked: "Too many wrong PINs. Please wait a little and try again.",
+  security_cooldown: "For your safety, payouts pause for a while after a PIN or payout account change.",
+};
+
+export function errorMessage(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.status === 0) return "No internet connection. Check your data or Wi-Fi and try again.";
+    if (e.code && FRIENDLY[e.code]) return FRIENDLY[e.code];
+    const b = e.body as Record<string, unknown> | undefined;
+    if (b && typeof b === "object") {
+      if (typeof b.detail === "string") return b.detail;
+      if (Array.isArray(b.detail)) return b.detail.join(" ");
+      const first = Object.entries(b).find(([k]) => k !== "code");
+      if (first) {
+        const [k, v] = first;
+        const msg = Array.isArray(v) ? v.join(" ") : typeof v === "object" && v ? Object.values(v as object).flat().join(" ") : String(v);
+        return k === "non_field_errors" || k === "detail" ? msg : `${k.replace(/_/g, " ")}: ${msg}`;
+      }
+    }
+    if (e.status >= 500) return "Rydnow is having a problem right now. Please try again in a moment.";
+    return e.message;
+  }
+  if (e instanceof Error) return e.message;
+  return "Something went wrong.";
+}
+
+type Query = Record<string, string | number | boolean | undefined | null>;
+function qs(q?: Query) {
+  if (!q) return "";
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+let refreshing: Promise<boolean> | null = null;
+async function tryRefresh(): Promise<boolean> {
+  const r = tokens.refresh;
+  if (!r) return false;
+  refreshing ??= (async () => {
+    try {
+      const res = await fetch(apiUrl("/api/auth/token/refresh/"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: r }) });
+      if (!res.ok) return false;
+      const data = await res.json();
+      tokens.set(data.access, data.refresh);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setTimeout(() => (refreshing = null), 0);
+    }
+  })();
+  return refreshing;
+}
+
+export const onUnauthorized = { handler: () => {} };
+
+type Opts = { query?: Query; body?: unknown; raw?: boolean; form?: FormData; anon?: boolean };
+
+export async function request<R>(method: string, path: string, opts: Opts = {}): Promise<R> {
+  if (DEMO_MODE) {
+    const { demoRequest } = await import("./demo");
+    return demoRequest<R>(method, path, opts.query ?? {}, opts.form ? Object.fromEntries(opts.form.entries()) : opts.body);
+  }
+  const url = apiUrl(`/api${path}${qs(opts.query)}`);
+  const doFetch = () => {
+    const headers: Record<string, string> = { Accept: opts.raw ? "*/*" : "application/json" };
+    if (!opts.form && opts.body !== undefined) headers["Content-Type"] = "application/json";
+    if (tokens.access && !opts.anon) headers.Authorization = `Bearer ${tokens.access}`;
+    return fetch(url, { method, headers, body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined) });
+  };
+  let res: Response;
+  try {
+    res = await doFetch();
+    if (res.status === 401 && !opts.anon && tokens.refresh && (await tryRefresh())) res = await doFetch();
+  } catch {
+    console.error(`Cannot reach the Rydnow API (${API_BASE || "same-origin /api proxy"}). Is the backend up and this site in its CORS_ALLOWED_ORIGINS?`);
+    throw new ApiError(0, "Network error");
+  }
+  if (res.status === 401 && !opts.anon) {
+    tokens.clear();
+    onUnauthorized.handler();
+  }
+  if (!res.ok && res.status !== 202) {
+    let body: unknown = undefined;
+    let json = true;
+    try {
+      body = await res.json();
+    } catch {
+      json = false; // an HTML error page from a proxy or Django says nothing useful
+    }
+    throw new ApiError(res.status, json ? `HTTP ${res.status}` : `Server returned ${res.status} for /api${path}`, body);
+  }
+  if (opts.raw) return (await res.blob()) as R;
+  if (res.status === 204) return undefined as R;
+  return (await res.json()) as R;
+}
+
+const get = <R>(p: string, q?: Query) => request<R>("GET", p, { query: q });
+const post = <R>(p: string, body: unknown = {}) => request<R>("POST", p, { body });
+const patch = <R>(p: string, body: unknown) => request<R>("PATCH", p, { body });
+const del = (p: string) => request<void>("DELETE", p);
+const upload = <R>(p: string, form: FormData, method = "POST") => request<R>(method, p, { form });
+
+export const api = {
+  config: () => request<T.AppConfig>("GET", "/app/config/", { anon: true }),
+  auth: {
+    requestOtp: (phone: string, purpose: "login" | "register") => request<{ detail: string }>("POST", "/auth/otp/request/", { body: { phone, purpose }, anon: true }),
+    login: (phone: string, code: string) => request<T.AuthResponse>("POST", "/auth/login/", { body: { phone, code }, anon: true }),
+    register: (b: { phone: string; code: string; full_name: string; role: "customer" | "rider"; email?: string }) => request<T.AuthResponse>("POST", "/auth/register/", { body: b, anon: true }),
+    me: () => get<T.Me>("/auth/me/"),
+  },
+  profile: {
+    get: () => get<T.CustomerProfile | T.RiderProfile>("/profile/"),
+    update: (b: Record<string, unknown>) => patch<T.CustomerProfile | T.RiderProfile>("/profile/", b),
+    photo: (file: File) => {
+      const f = new FormData();
+      f.append("profile_photo", file);
+      return upload<T.RiderProfile>("/profile/", f, "PATCH");
+    },
+  },
+  places: {
+    search: (q: string) => get<{ results: T.PlaceResult[] }>("/places/search/", { q }),
+    list: () => get<T.Landmark[]>("/landmarks/"),
+    create: (b: Partial<T.Landmark>) => post<T.Landmark>("/landmarks/", b),
+    remove: (id: number) => del(`/landmarks/${id}/`),
+  },
+  quote: (b: T.QuoteRequest) => post<T.Quote>("/quotes/", b),
+  bookings: {
+    list: () => get<T.Booking[]>("/bookings/"),
+    create: (b: Record<string, unknown>) => post<T.Booking>("/bookings/", b),
+    get: (id: string) => get<T.Booking>(`/bookings/${id}/`),
+    cancel: (id: string, reason: string) => post<T.Booking>(`/bookings/${id}/cancel/`, { reason }),
+    tracking: (id: string) => get<T.Tracking>(`/bookings/${id}/tracking/`),
+    rate: (id: string, rating: number, comment: string, tip?: string) => post<T.Booking>(`/bookings/${id}/rate/`, { rating, comment, ...(tip ? { tip } : {}) }),
+    pay: (id: string, b: { method: "momo" | "card"; network?: string; phone?: string; saved_card_id?: number; callback_url?: string }) => post<T.PaymentIntent>(`/bookings/${id}/pay/`, b),
+    share: (id: string) => post<T.ShareLink>(`/bookings/${id}/share/`),
+    revokeShare: (id: string) => post<{ detail: string }>(`/bookings/${id}/share/revoke/`),
+    sos: (id: string, b: { lat?: number; lng?: number; message?: string }) => post<T.SOS>(`/bookings/${id}/sos/`, b),
+    chat: (id: string) => get<T.ChatMsg[]>(`/bookings/${id}/chat/`),
+    send: (id: string, body: string) => post<T.ChatMsg>(`/bookings/${id}/chat/`, { body }),
+    call: (id: string) => post<{ id: number; status: string; provider: string; customer_proxy: string; rider_proxy: string }>(`/bookings/${id}/call/`),
+    // rider steps
+    enRoute: (id: string) => post<T.Booking>(`/bookings/${id}/en-route/`),
+    arrive: (id: string) => post<T.Booking>(`/bookings/${id}/arrive/`),
+    start: (id: string, pin: string) => post<T.Booking>(`/bookings/${id}/start/`, { pin }),
+    confirmDelivery: (id: string, pin: string) => post<T.Booking>(`/bookings/${id}/confirm-delivery/`, { pin }),
+    stopArrive: (id: string, order: number) => post<T.Booking>(`/bookings/${id}/stops/${order}/arrive/`),
+    stopComplete: (id: string, order: number, pin?: string) => post<T.Booking>(`/bookings/${id}/stops/${order}/complete/`, pin ? { pin } : {}),
+    complete: (id: string, b: Record<string, unknown> = {}) => post<T.Receipt>(`/bookings/${id}/complete/`, b),
+  },
+  publicTrack: (token: string) => request<T.PublicTrack>("GET", `/track/${encodeURIComponent(token)}/`, { anon: true }),
+  payments: {
+    verify: (ref: string) => post<T.PaymentIntent>(`/payments/charges/${encodeURIComponent(ref)}/verify/`),
+    submit: (ref: string, b: { otp?: string; pin?: string }) => post<T.PaymentIntent>(`/payments/charges/${encodeURIComponent(ref)}/submit/`, b),
+  },
+  wallet: {
+    get: () => get<T.CustomerWallet>("/customer/wallet/"),
+    tx: () => get<{ results: T.WalletTx[] }>("/customer/wallet/transactions/"),
+    deposit: (b: { amount: string; method: "momo" | "card"; network?: string; phone?: string; saved_card_id?: number; callback_url?: string }) => post<T.PaymentIntent>("/customer/wallet/deposits/", b),
+  },
+  cards: {
+    list: () => get<T.SavedCard[]>("/customer/cards/"),
+    add: (callback_url: string) => post<T.PaymentIntent>("/customer/cards/", { callback_url }),
+    setDefault: (id: number) => post<T.SavedCard>(`/customer/cards/${id}/default/`),
+    remove: (id: number) => del(`/customer/cards/${id}/`),
+  },
+  emergency: {
+    list: () => get<T.EmergencyContact[]>("/emergency-contacts/"),
+    create: (b: Partial<T.EmergencyContact>) => post<T.EmergencyContact>("/emergency-contacts/", b),
+    remove: (id: number) => del(`/emergency-contacts/${id}/`),
+  },
+  recurring: {
+    list: () => get<T.Recurring[]>("/recurring-bookings/"),
+    create: (b: Record<string, unknown>) => post<T.Recurring>("/recurring-bookings/", b),
+    action: (id: number, action: "pause" | "resume" | "skip" | "activate", body: Record<string, unknown> = {}) => post<T.Recurring>(`/recurring-bookings/${id}/${action}/`, body),
+  },
+  promos: {
+    list: () => get<T.PromoList>("/promos/"),
+    save: (code: string) => post<{ saved_code: string; saved: T.Promo }>("/promos/saved/", { code }),
+    clear: () => del("/promos/saved/"),
+  },
+  referrals: {
+    mine: () => get<T.ReferralsMine>("/referrals/me/"),
+    apply: (code: string) => post<T.Referral>("/referrals/apply/", { code }),
+  },
+  business: {
+    list: () => get<T.Business[]>("/business/"),
+    create: (b: Record<string, unknown>) => post<T.Business>("/business/", b),
+    invoices: (id: number) => get<T.Invoice[]>(`/business/${id}/invoices/`),
+    payInvoice: (id: number, b: { method: "momo" | "card" | "bank"; amount?: string }) => post<Record<string, unknown>>(`/invoices/${id}/pay/`, b),
+  },
+  waste: {
+    sites: () => get<T.WasteSite[]>("/waste/sites/"),
+    createSite: (b: Record<string, unknown>) => post<T.WasteSite>("/waste/sites/", b),
+    addUnit: (siteId: number, b: Record<string, unknown>) => post<Record<string, unknown>>(`/waste/sites/${siteId}/units/`, b),
+  },
+  support: {
+    list: () => get<T.Ticket[]>("/support/tickets/"),
+    get: (id: number) => get<T.Ticket>(`/support/tickets/${id}/`),
+    create: (b: { subject: string; category: string; body: string; booking?: string }) => post<T.Ticket>("/support/tickets/", b),
+    reply: (id: number, body: string) => post<{ id: number; body: string }>(`/support/tickets/${id}/messages/`, { body }),
+  },
+  notifications: {
+    list: (unread?: boolean) => get<T.NoticeList>("/notifications/", unread ? { unread: "true" } : undefined),
+    markRead: (ids: number[] | "all") => post<{ marked: number }>("/notifications/mark-read/", ids === "all" ? { all: true } : { ids }),
+    prefs: () => get<T.Prefs>("/notifications/preferences/"),
+    setPrefs: (b: Partial<T.Prefs>) => patch<T.Prefs>("/notifications/preferences/", b),
+  },
+  rider: {
+    me: () => get<Record<string, unknown>>("/rider/me/"),
+    status: () => get<T.RiderStatus>("/rider/status/"),
+    requirements: () => get<T.Requirements>("/rider/requirements/"),
+    documents: () => get<T.RiderDoc[]>("/rider/documents/"),
+    uploadDocument: (b: { document_type: string; file: File; expiry_date?: string; document_number?: string }) => {
+      const f = new FormData();
+      f.append("document_type", b.document_type);
+      f.append("file", b.file);
+      if (b.expiry_date) f.append("expiry_date", b.expiry_date);
+      if (b.document_number) f.append("document_number", b.document_number);
+      return upload<T.RiderDoc>("/rider/documents/", f);
+    },
+    applyService: (service: string) => post<{ id: number; service: string; status: string }>("/rider/qualifications/", { service }),
+    submitReview: () => post<{ verification_status: string }>("/rider/submit-review/"),
+    selfie: () => get<T.Selfie>("/rider/selfie-check/"),
+    uploadSelfie: (file: File) => {
+      const f = new FormData();
+      f.append("image", file);
+      return upload<{ id: number; status: string }>("/rider/selfie-check/", f);
+    },
+    goOnline: (lat?: number, lng?: number) => post<{ is_online: boolean; online_since: string | null }>("/rider/go-online/", lat != null && lng != null ? { lat, lng } : {}),
+    goOffline: () => post<{ is_online: boolean }>("/rider/go-offline/"),
+    ping: (b: { lat: number; lng: number; booking_id?: string; speed_kmh?: number; heading?: number }) => post<Record<string, unknown>>("/rider/location/", b),
+    offers: () => get<T.Offer[]>("/rider/offers/"),
+    accept: (id: number) => post<T.Booking>(`/rider/offers/${id}/accept/`),
+    decline: (id: number, reason = "") => post<{ detail: string }>(`/rider/offers/${id}/decline/`, { reason }),
+    jobs: () => get<T.Booking[]>("/rider/jobs/"),
+    earnings: (period: "day" | "week" | "month") => get<T.Earnings>("/rider/earnings/", { period }),
+    goals: () => get<T.Goal[]>("/rider/goals/"),
+    setGoal: (b: { period: "week" | "month"; target_trips?: number; target_earnings?: string }) => post<T.Goal>("/rider/goals/", b),
+    statement: (year: number, month: number) => get<T.Statement>("/rider/statements/", { year, month }),
+    statementFile: (year: number, month: number, as: "csv" | "pdf") => request<Blob>("GET", "/rider/statements/", { query: { year, month, as }, raw: true }),
+    tier: () => get<T.Tier>("/rider/tier/"),
+    ratings: () => get<T.Ratings>("/rider/ratings/"),
+    heatmap: (hours = 3, service?: string) => get<T.Heatmap>("/rider/heatmap/", { hours, service }),
+    announcements: () => get<T.Announcement[]>("/rider/announcements/"),
+    wallet: () => get<T.RiderWalletSummary>("/rider/wallet/summary/"),
+    walletTx: () => get<{ results: T.WalletTx[] }>("/rider/wallet/transactions/"),
+    withdrawals: () => get<{ results: T.Withdrawal[] }>("/rider/wallet/withdrawals/history/"),
+    deposit: (b: { amount: string; network: string; phone: string }) => post<T.PaymentIntent>("/rider/wallet/deposits/", b),
+    withdraw: (b: { amount: string; pin: string; idempotency_key: string }) => post<T.Withdrawal>("/rider/wallet/withdrawals/", b),
+    setPin: (pin: string, current_pin?: string) => post<{ pin_set: boolean }>("/rider/wallet/pin/", { pin, ...(current_pin ? { current_pin } : {}) }),
+    setPayoutAccount: (b: { account_name: string; account_number: string; provider: string; pin: string }) => post<{ payout_account: string }>("/rider/wallet/payout-account/", { method: "mobile_money", ...b }),
+  },
+};
