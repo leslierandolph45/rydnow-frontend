@@ -80,6 +80,19 @@ const LANDMARKS: T.PlaceResult[] = [
   { source: "landmark", id: 7, name: "Circle (Kwame Nkrumah Interchange)", address: "Kwame Nkrumah Circle", landmark: "Circle overpass", directions: "", ghana_post_gps: "", lat: 5.5717, lng: -0.2148 },
 ];
 
+const GOOGLE_PLACES: { id: string; name: string; address: string; secondary: string; lat: number; lng: number }[] = [
+  { id: "ChIJ_kaneshieMarket01", name: "Kaneshie Market", address: "Kaneshie Market, Winneba Rd, Accra", secondary: "Accra, Ghana", lat: 5.5662, lng: -0.2344 },
+  { id: "ChIJ_accraMall01", name: "Accra Mall", address: "Accra Mall, Tetteh Quarshie Interchange, Accra", secondary: "Spintex, Accra", lat: 5.6225, lng: -0.173 },
+  { id: "ChIJ_osuOxford01", name: "Oxford Street", address: "Oxford St, Osu, Accra", secondary: "Osu, Accra", lat: 5.556, lng: -0.1823 },
+  { id: "ChIJ_madinaZongo01", name: "Madina Zongo Junction", address: "Zongo Junction, Madina, Accra", secondary: "Madina, Accra", lat: 5.683, lng: -0.167 },
+  { id: "ChIJ_independenceArch01", name: "Independence Arch", address: "Independence Arch, Black Star Square, Accra", secondary: "Accra, Ghana", lat: 5.548, lng: -0.1926 },
+  { id: "ChIJ_makolaMarket01", name: "Makola Market", address: "Makola Market, Accra", secondary: "Accra Central", lat: 5.547, lng: -0.207 },
+  { id: "ChIJ_tettehQuarshie01", name: "Tetteh Quarshie Interchange", address: "Tetteh Quarshie Interchange, Accra", secondary: "Accra, Ghana", lat: 5.622, lng: -0.176 },
+  { id: "ChIJ_37Hospital01", name: "37 Military Hospital", address: "37 Military Hospital, Accra", secondary: "Accra, Ghana", lat: 5.586, lng: -0.182 },
+  { id: "ChIJ_achimotaMall01", name: "Achimota Mall", address: "Achimota Mall, Accra", secondary: "Achimota, Accra", lat: 5.623, lng: -0.232 },
+  { id: "ChIJ_kotokaAirport01", name: "Kotoka International Airport", address: "Kotoka International Airport, Accra", secondary: "Accra, Ghana", lat: 5.6052, lng: -0.1668 },
+];
+
 type Bk = T.Booking & { _created: number; _sim?: boolean; _customerSide?: boolean };
 type State = {
   v: 1;
@@ -533,6 +546,16 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     const q = String(query.q || "").toLowerCase();
     const saved: T.PlaceResult[] = s.places.map((p) => ({ source: "saved", id: p.id, name: p.name, address: p.address, landmark: p.landmark, directions: p.directions, ghana_post_gps: p.ghana_post_gps, lat: p.lat, lng: p.lng }));
     out = { results: [...saved, ...LANDMARKS].filter((p) => !q || `${p.name} ${p.address} ${p.ghana_post_gps}`.toLowerCase().includes(q)).slice(0, 12) };
+  } else if (path === "/geo/autocomplete/") {
+    const q = String(query.q || "").toLowerCase().trim();
+    const results: T.PlaceResult[] = !q || q.length < 2 ? [] : GOOGLE_PLACES.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(q)).slice(0, 6).map((p) => ({ source: "google" as const, id: p.id, name: p.name, address: p.address, secondary: p.secondary, landmark: p.name, directions: "", ghana_post_gps: "", lat: null, lng: null }));
+    out = { available: true, results };
+  } else if ((x = m(/^\/geo\/place\/([^/]+)\/$/))) {
+    const id = decodeURIComponent(x[1]!);
+    const p = GOOGLE_PLACES.find((g) => g.id === id);
+    out = p ? { available: true, place: { source: "google", id: p.id, address: p.address, lat: p.lat, lng: p.lng } } : fail(404, "We could not find that place.");
+  } else if (path === "/geo/reverse/") {
+    out = { available: true, name: "Independence Avenue", address: "Independence Ave, Accra", area: "Accra" } satisfies T.GeoReverseResponse;
   } else if (path === "/landmarks/") {
     if (M === "POST") {
       const p = { id: ++s.seq, name: String(b.name || "Saved place"), address: String(b.address || ""), landmark: String(b.landmark || ""), directions: String(b.directions || ""), ghana_post_gps: String(b.ghana_post_gps || ""), lat: Number(b.lat), lng: Number(b.lng), is_default: false };
@@ -884,7 +907,7 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
   } else if (path === "/rider/tier/") out = { current: "gold", progress: { completed_trips: 1284, rating_average: 4.9, acceptance_rate: 94 }, rules: [{ code: "standard", label: "Bronze", min_trips: 0, min_rating: "0", min_acceptance: "0", rank: 0 }, { code: "silver", label: "Silver", min_trips: 200, min_rating: "4.5", min_acceptance: "0.70", rank: 1 }, { code: "gold", label: "Gold", min_trips: 800, min_rating: "4.7", min_acceptance: "0.85", rank: 2 }, { code: "platinum", label: "Platinum", min_trips: 2000, min_rating: "4.85", min_acceptance: "0.90", rank: 3 }], note: "Tiers give badges and job priority. Every rider pays the same Rydnow fee." } satisfies T.Tier;
   else if (path === "/rider/ratings/") out = { rating_average: 4.9, rating_count: 1102, distribution: { "5": 968, "4": 104, "3": 21, "2": 6, "1": 3 }, results: [{ reference: "RYD-482911", service_type: "okada", rating: 5, comment: "Very safe rider, helmet provided. Thank you!", tip: "5.00", rated_at: ago(60 * 26) }, { reference: "RYD-771020", service_type: "parcel", rating: 5, comment: "Parcel arrived fast.", tip: "0.00", rated_at: ago(60 * 50) }, { reference: "RYD-103944", service_type: "okada", rating: 4, comment: "", tip: "0.00", rated_at: ago(60 * 80) }] } satisfies T.Ratings;
   else if (path === "/rider/heatmap/") {
-    const pts = LANDMARKS.map((l, i) => ({ lat: l.lat, lng: l.lng, count: [18, 14, 22, 9, 12, 7, 16][i]! }));
+    const pts = LANDMARKS.map((l, i) => ({ lat: l.lat!, lng: l.lng!, count: [18, 14, 22, 9, 12, 7, 16][i]! }));
     out = { hours: Number(query.hours || 3), cell_degrees: 0.02, points: pts, total: pts.reduce((a, p) => a + p.count, 0) } satisfies T.Heatmap;
   } else if (path === "/rider/announcements/") out = [{ id: 1, title: "Free helmet check this Saturday", body: "Bring your helmet to the Madina hub between 9am and 1pm for a free safety check and a new visor.", audience: "riders", published_at: ago(60 * 20), service_key: "" }, { id: 2, title: "Christmas demand bonus", body: "Complete 40 trips between 20 and 27 December to earn a GH₵60 bonus. Bonus rules are set by Rydnow and may change.", audience: "riders", published_at: ago(60 * 48), service_key: "okada" }];
   else if (path === "/rider/wallet/summary/") out = { balance: money(s.riderWallet), held_balance: "0.00", withdrawable: money(Math.max(0, s.riderWallet - 50)), currency: "GHS", required_deposit: "50.00", deposit_shortfall: money(Math.max(0, 50 - s.riderWallet)), job_eligible: s.riderWallet >= 50, issues: s.riderWallet >= 50 ? [] : ["balance_below_minimum"], pin_set: s.pinSet, payout_account: "******4987", is_frozen: false, instant_payout_threshold: "200.00", min_withdrawal: "5.00", max_withdrawal: "1000.00", daily_withdrawal_limit: "1000.00", max_withdrawals_per_day: 3, security_cooldown_hours: 24, deposit_hold_hours: 24, payout_method: "mobile_money", payout_provider: "mtn", payout_account_name: "Kofi Asante" } satisfies T.RiderWalletSummary;

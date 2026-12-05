@@ -188,7 +188,22 @@ export type CustomerWallet = { balance: string; withdrawable_balance: string; bo
 export type WalletTx = { id: number; reference: string; type: string; amount: string; balance_after: string; description: string; created_at: string; direction?: string; status?: string; booking_ref?: string };
 
 export type Landmark = { id: number; name: string; address: string; landmark: string; directions: string; ghana_post_gps: string; lat: number; lng: number; is_default: boolean; created_at?: string };
-export type PlaceResult = { source: "saved" | "landmark"; id: number; name: string; address: string; landmark: string; directions: string; ghana_post_gps: string; lat: number; lng: number };
+export type PlaceResult = {
+  source: "saved" | "landmark" | "google";
+  id: number | string;
+  name: string;
+  address: string;
+  landmark: string;
+  directions: string;
+  ghana_post_gps: string;
+  lat: number | null;
+  lng: number | null;
+  secondary?: string;
+};
+export type GeoPlace = { source: "google"; id: string; address: string; lat: number; lng: number };
+export type GeoAutocompleteResponse = { available: boolean; results: PlaceResult[] };
+export type GeoPlaceResponse = { available: boolean; place: GeoPlace | null };
+export type GeoReverseResponse = { available: boolean; name: string; address: string; area: string };
 export type EmergencyContact = { id: number; name: string; phone: string; relationship: string; is_primary: boolean };
 export type Recurring = {
   id: number;

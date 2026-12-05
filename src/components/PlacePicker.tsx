@@ -1,13 +1,22 @@
 "use client";
 
 import { Home, Landmark as LandmarkIcon, LocateFixed, MapPin, Search, Star } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { GHANA_POST_RE } from "@/lib/format";
 import type { PlaceResult, Point } from "@/lib/types";
 import { Map } from "./Map";
 import { useLocation, useQuery } from "./providers";
 import { Button, Field, Input, Notice, Sheet, Skeleton } from "./ui";
+
+function newSession() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+}
+
+function resultKey(r: PlaceResult) {
+  return (r.name || "").trim().toLowerCase();
+}
 
 export function PlaceField({ label, value, onPick, tone = "blue", placeholder }: { label: string; value: Point | null; onPick: (p: Point) => void; tone?: "blue" | "gold" | "stop"; placeholder: string }) {
   const [open, setOpen] = useState(false);
@@ -37,9 +46,12 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
   const [gps, setGps] = useState("");
   const [directions, setDirections] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [addressLocked, setAddressLocked] = useState(false);
+  const sessionRef = useRef(newSession());
 
   useEffect(() => {
-    const id = setTimeout(() => setDebounced(q.trim()), 250);
+    const id = setTimeout(() => setDebounced(q.trim()), 300);
     return () => clearTimeout(id);
   }, [q]);
   useEffect(() => {
@@ -48,17 +60,59 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
     setMode("search");
     setQ("");
     setErr(null);
+    setPicking(false);
+    setAddressLocked(Boolean(initial?.address));
     setAddress(initial?.address ?? "");
     setLandmark(initial?.landmark ?? "");
     setGps(initial?.ghana_post_gps ?? "");
     setDirections(initial?.directions ?? "");
+    sessionRef.current = newSession();
   }, [open, initial]);
 
   const results = useQuery(() => api.places.search(debounced), [debounced], { enabled: open && mode === "search" });
   const saved = useQuery(() => api.places.list(), [], { enabled: open });
+  const google = useQuery(
+    () => api.geo.autocomplete(debounced, pos, sessionRef.current),
+    [debounced, pos?.lat, pos?.lng],
+    { enabled: open && mode === "search" && debounced.length >= 2 },
+  );
 
-  function pickResult(r: PlaceResult) {
-    onPick({ address: r.address || r.name, lat: r.lat, lng: r.lng, landmark: r.landmark || (r.source === "landmark" ? r.name : ""), ghana_post_gps: r.ghana_post_gps, directions: r.directions });
+  useEffect(() => {
+    if (!open || mode !== "map") return;
+    const c = center ?? (initial?.lat != null && initial.lng != null ? { lat: initial.lat, lng: initial.lng } : pos);
+    if (!c) return;
+    const id = setTimeout(() => {
+      api.geo.reverse(c.lat, c.lng).then((r) => {
+        if (!r.available || !r.address) return;
+        setAddress((prev) => (addressLocked ? prev : r.address));
+        if (r.name && !addressLocked) setLandmark((prev) => prev || r.name);
+      });
+    }, 400);
+    return () => clearTimeout(id);
+  }, [open, mode, center, pos, initial, addressLocked]);
+
+  const local = results.data?.results ?? [];
+  const seen = new Set(local.map(resultKey));
+  const googleResults = (google.data?.results ?? []).filter((r) => r.name && !seen.has(resultKey(r)));
+  const merged: PlaceResult[] = [...local, ...googleResults];
+  const searching = Boolean((results.loading && !results.data) || (debounced.length >= 2 && google.loading && !google.data && merged.length === 0));
+
+  async function pickResult(r: PlaceResult) {
+    if (r.source === "google") {
+      setPicking(true);
+      setErr(null);
+      const session = sessionRef.current;
+      const res = await api.geo.place(String(r.id), session);
+      sessionRef.current = newSession();
+      setPicking(false);
+      if (!res.available || res.place?.lat == null || res.place.lng == null) {
+        setErr("Couldn't load that place. Try again or choose it on the map.");
+        return;
+      }
+      onPick({ address: res.place.address || r.address, lat: res.place.lat, lng: res.place.lng, landmark: r.name, ghana_post_gps: "", directions: "" });
+      return;
+    }
+    onPick({ address: r.address || r.name, lat: r.lat ?? null, lng: r.lng ?? null, landmark: r.landmark || (r.source === "landmark" ? r.name : ""), ghana_post_gps: r.ghana_post_gps, directions: r.directions });
   }
   function confirmPin() {
     const c = center ?? (initial?.lat != null ? { lat: initial.lat, lng: initial.lng! } : pos);
@@ -68,19 +122,26 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
     onPick({ address: address.trim(), lat: Number(c.lat.toFixed(6)), lng: Number(c.lng.toFixed(6)), landmark: landmark.trim(), ghana_post_gps: gps.trim().toUpperCase(), directions: directions.trim() });
   }
 
+  function resultIcon(source: PlaceResult["source"]) {
+    if (source === "saved") return <Star className="h-5 w-5 text-gold-500" />;
+    if (source === "landmark") return <LandmarkIcon className="h-5 w-5 text-brand-600" />;
+    return <MapPin className="h-5 w-5 text-brand-700" />;
+  }
+
   return (
     <Sheet open={open} onClose={onClose} title={title} label={title} footer={mode === "map" ? <Button block size="lg" onClick={confirmPin}>Use this point</Button> : undefined}>
       {mode === "search" ? (
         <div className="space-y-4 pb-3">
           <label className="flex h-14 items-center gap-2 rounded-2xl bg-surface px-4 ring-1 ring-line focus-within:ring-2 focus-within:ring-brand-600">
             <Search className="h-5 w-5 text-muted" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a landmark or saved place" className="h-full flex-1 bg-transparent text-[16px] outline-none" aria-label="Search places" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a street, place or landmark" className="h-full flex-1 bg-transparent text-[16px] outline-none" aria-label="Search places" />
           </label>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={!pos}
               onClick={() => {
+                setAddressLocked(false);
                 setCenter(pos);
                 setAddress("My current location");
                 setMode("map");
@@ -89,31 +150,45 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
             >
               <LocateFixed className="h-5 w-5" /> {pos ? "Use my location" : denied ? "Location off" : "Finding you…"}
             </button>
-            <button type="button" onClick={() => setMode("map")} className="flex h-14 items-center gap-2 rounded-2xl bg-gold-50 px-3 text-left text-sm font-semibold text-gold-700">
+            <button
+              type="button"
+              onClick={() => {
+                setAddressLocked(Boolean(address.trim()));
+                setMode("map");
+              }}
+              className="flex h-14 items-center gap-2 rounded-2xl bg-gold-50 px-3 text-left text-sm font-semibold text-gold-700"
+            >
               <MapPin className="h-5 w-5" /> Choose on map
             </button>
           </div>
           {debounced.length > 0 && (
             <section aria-label="Search results">
-              {results.loading ? (
+              {searching ? (
                 <div className="space-y-2">
                   <Skeleton className="h-14" />
                   <Skeleton className="h-14" />
                 </div>
-              ) : results.data?.results.length ? (
-                <ul className="divide-y divide-line rounded-2xl bg-white ring-1 ring-line">
-                  {results.data.results.map((r) => (
-                    <li key={`${r.source}-${r.id}`}>
-                      <button type="button" onClick={() => pickResult(r)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
-                        {r.source === "saved" ? <Star className="h-5 w-5 text-gold-500" /> : <LandmarkIcon className="h-5 w-5 text-brand-600" />}
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-semibold">{r.name}</span>
-                          <span className="block truncate text-xs text-muted">{r.address}</span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+              ) : merged.length ? (
+                <>
+                  <ul className="divide-y divide-line rounded-2xl bg-white ring-1 ring-line">
+                    {merged.map((r) => (
+                      <li key={`${r.source}-${r.id}`}>
+                        <button type="button" disabled={picking} onClick={() => pickResult(r)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left disabled:opacity-60">
+                          {resultIcon(r.source)}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-semibold">{r.name}</span>
+                            <span className="block truncate text-xs text-muted">{r.secondary || r.address}</span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {googleResults.length > 0 && (
+                    <p className="mt-2 text-right text-[11px] font-medium tracking-wide text-muted" aria-label="Powered by Google">
+                      Powered by Google
+                    </p>
+                  )}
+                </>
               ) : (
                 <Notice>
                   No match for “{debounced}”. Tap <b>Choose on map</b> and describe the spot — riders know local landmarks.
@@ -146,7 +221,7 @@ export function PlacePicker({ open, onClose, title, initial, onPick }: { open: b
             <Map height={260} picker={{ onMove: setCenter, initial: center ?? (initial?.lat != null ? { lat: initial.lat, lng: initial.lng! } : pos), label: "Drag the map to the exact spot" }} me={pos} />
           </div>
           <Field label="Describe this place" htmlFor="pp-address">
-            <Input id="pp-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="e.g. Blue gate, Madina Zongo Junction" />
+            <Input id="pp-address" value={address} onChange={(e) => { setAddressLocked(true); setAddress(e.target.value); }} placeholder="e.g. Blue gate, Madina Zongo Junction" />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Landmark (optional)" htmlFor="pp-landmark">

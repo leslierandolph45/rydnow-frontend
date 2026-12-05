@@ -204,6 +204,35 @@ export const api = {
     create: (b: Partial<T.Landmark>) => post<T.Landmark>("/landmarks/", b),
     remove: (id: number) => del(`/landmarks/${id}/`),
   },
+  geo: {
+    autocomplete: async (q: string, pos?: { lat: number; lng: number } | null, session?: string) => {
+      try {
+        const query: Record<string, string | number> = { q };
+        if (pos) {
+          query.lat = pos.lat;
+          query.lng = pos.lng;
+        }
+        if (session) query.session = session;
+        return await get<T.GeoAutocompleteResponse>("/geo/autocomplete/", query);
+      } catch {
+        return { available: false, results: [] } satisfies T.GeoAutocompleteResponse;
+      }
+    },
+    place: async (id: string, session?: string) => {
+      try {
+        return await get<T.GeoPlaceResponse>(`/geo/place/${encodeURIComponent(id)}/`, session ? { session } : undefined);
+      } catch {
+        return { available: false, place: null } satisfies T.GeoPlaceResponse;
+      }
+    },
+    reverse: async (lat: number, lng: number) => {
+      try {
+        return await get<T.GeoReverseResponse>("/geo/reverse/", { lat, lng });
+      } catch {
+        return { available: false, name: "", address: "", area: "" } satisfies T.GeoReverseResponse;
+      }
+    },
+  },
   quote: (b: T.QuoteRequest) => post<T.Quote>("/quotes/", b),
   bookings: {
     list: () => get<T.Booking[]>("/bookings/"),
