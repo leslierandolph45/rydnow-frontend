@@ -111,15 +111,6 @@ export default function RiderHome() {
     return () => clearInterval(id);
   }, [online]);
 
-  // Vibrate on a new offer.
-  const lastOffer = useRef<number | null>(null);
-  useEffect(() => {
-    if (offer && offer.id !== lastOffer.current) {
-      lastOffer.current = offer.id;
-      if ("vibrate" in navigator) navigator.vibrate?.([200, 100, 200]);
-    }
-  }, [offer]);
-
   const toggle = useCallback(async () => {
     if (!s) return;
     if (online) {
@@ -185,7 +176,6 @@ export default function RiderHome() {
         <div className={`relative overflow-hidden rounded-3xl p-5 text-white shadow-lg ${online ? "bg-gradient-to-br from-brand-700 to-brand-900" : "bg-gradient-to-br from-slate-600 to-slate-800"}`}>
           {online && (
             <div className="absolute right-5 top-5 flex h-3 w-3">
-              <span className="pulse-ring absolute inset-0 rounded-full bg-emerald-400" />
               <span className="relative h-3 w-3 rounded-full bg-emerald-400" />
             </div>
           )}

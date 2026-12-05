@@ -14,7 +14,7 @@ import { useT } from "@/lib/i18n";
 type Mode = "login" | "register";
 type Step = "phone" | "code";
 
-function OtpBoxes({ value, onChange, onDone }: { value: string; onChange: (v: string) => void; onDone: (v: string) => void }) {
+function OtpBoxes({ value, onChange, onDone, invalid }: { value: string; onChange: (v: string) => void; onDone: (v: string) => void; invalid?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => ref.current?.focus(), []);
   return (
@@ -32,11 +32,12 @@ function OtpBoxes({ value, onChange, onDone }: { value: string; onChange: (v: st
           onChange(v);
           if (v.length === 6) onDone(v);
         }}
+        aria-invalid={invalid || undefined}
         className="absolute inset-0 h-full w-full opacity-0"
       />
       <div className="grid grid-cols-6 gap-2" aria-hidden>
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className={`flex h-14 items-center justify-center rounded-2xl bg-white text-2xl font-bold ring-2 ${i === value.length ? "ring-brand-600" : value[i] ? "ring-brand-200" : "ring-line"}`}>
+          <div key={i} className={`flex h-14 items-center justify-center rounded-2xl bg-white text-2xl font-bold ring-2 ${invalid ? "ring-red-600" : i === value.length ? "ring-brand-600" : value[i] ? "ring-brand-200" : "ring-line"}`}>
             {value[i] ?? ""}
           </div>
         ))}
@@ -64,6 +65,14 @@ function LoginInner() {
   const [resendIn, setResendIn] = useState(0);
   const e164 = normalisePhone(phone);
   const next = sp.get("next");
+  const nameInvalid = step === "phone" && !!err && /full name/i.test(err);
+  const phoneInvalid = step === "phone" && !!err && !nameInvalid;
+  const codeInvalid = step === "code" && !!err;
+
+  function reportError(message: string, fieldId: string) {
+    setErr(message);
+    requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
+  }
 
   useEffect(() => {
     if (loading || !me) return;
@@ -79,8 +88,8 @@ function LoginInner() {
 
   async function sendCode(m: Mode = mode) {
     setErr(null);
-    if (!e164) return setErr("Enter a Ghana number like 024 123 4567.");
-    if (m === "register" && name.trim().length < 2) return setErr("Please enter your full name.");
+    if (!e164) return reportError("Enter a Ghana number like 024 123 4567.", "phone");
+    if (m === "register" && name.trim().length < 2) return reportError("Please enter your full name.", "name");
     setBusy(true);
     try {
       if (DEMO_MODE) {
@@ -94,7 +103,7 @@ function LoginInner() {
       setResendIn(30);
       setNoAccount(false);
     } catch (e) {
-      setErr(errorMessage(e));
+      reportError(errorMessage(e), step === "code" ? "otp" : "phone");
     } finally {
       setBusy(false);
     }
@@ -107,7 +116,7 @@ function LoginInner() {
     try {
       const res = mode === "login" ? await api.auth.login(e164, c) : await api.auth.register({ phone: e164, code: c, full_name: name.trim(), role });
       if (res.role === "staff" || res.user.is_staff) {
-        setErr("This is a staff account. Please use the Rydnow admin dashboard.");
+        reportError("This is a staff account. Please use the Rydnow admin dashboard.", "otp");
         return;
       }
       signIn(res.access, res.refresh, res.role);
@@ -120,7 +129,7 @@ function LoginInner() {
         setStep("phone");
         setMode("register");
         setErr(null);
-      } else setErr(errorMessage(e));
+      } else reportError(errorMessage(e), "otp");
       setCode("");
     } finally {
       setBusy(false);
@@ -173,7 +182,7 @@ function LoginInner() {
               />
             )}
             <Field label={t("login.phone")} htmlFor="phone">
-              <div className="flex h-14 items-center rounded-2xl bg-white ring-1 ring-line focus-within:ring-2 focus-within:ring-brand-600">
+              <div className={`flex h-14 items-center rounded-2xl bg-white ring-1 focus-within:ring-2 ${phoneInvalid ? "ring-red-600 focus-within:ring-red-600" : "ring-line focus-within:ring-brand-600"}`}>
                 <span className="flex h-full items-center gap-1.5 border-r border-line px-3 font-semibold text-ink">
                   <span aria-hidden>🇬🇭</span> +233
                 </span>
@@ -183,6 +192,7 @@ function LoginInner() {
                   inputMode="tel"
                   autoComplete="tel-national"
                   placeholder="024 123 4567"
+                  aria-invalid={phoneInvalid || undefined}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   className="h-full flex-1 bg-transparent px-3 text-lg font-semibold tracking-wide outline-none placeholder:font-normal placeholder:text-muted/60"
@@ -191,7 +201,7 @@ function LoginInner() {
             </Field>
             {mode === "register" && (
               <Field label={t("login.name")} htmlFor="name">
-                <Input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ama Mensah" />
+                <Input id="name" autoComplete="name" aria-invalid={nameInvalid || undefined} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ama Mensah" />
               </Field>
             )}
             {err && <Notice tone="red">{err}</Notice>}
@@ -223,7 +233,7 @@ function LoginInner() {
           </p>
           {DEMO_MODE && <Notice tone="gold" className="mt-4">Demo: the code is 123456.</Notice>}
           <div className="mt-6">
-            <OtpBoxes value={code} onChange={setCode} onDone={(v) => void verify(v)} />
+            <OtpBoxes value={code} onChange={setCode} invalid={codeInvalid} onDone={(v) => void verify(v)} />
           </div>
           {err && <Notice tone="red" className="mt-4">{err}</Notice>}
           <div className="mt-4 text-center text-sm">

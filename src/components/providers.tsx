@@ -1,5 +1,6 @@
 "use client";
 
+import clsx from "clsx";
 import { CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -24,7 +25,7 @@ function ToastHost({ children }: { children: ReactNode }) {
       {children}
       <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-3 z-[3000] mx-auto flex w-[min(440px,calc(100vw-1.5rem))] flex-col gap-2">
         {items.map((t) => (
-          <div key={t.id} role={t.kind === "error" ? "alert" : "status"} data-toast={t.kind} className="slide-up pointer-events-auto flex items-start gap-2.5 rounded-2xl bg-brand-900 px-4 py-3 text-sm text-white shadow-xl">
+          <div key={t.id} role={t.kind === "error" ? "alert" : "status"} data-toast={t.kind} className={clsx(t.kind === "error" ? "calm-in" : "slide-up", "pointer-events-auto flex items-start gap-2.5 rounded-2xl bg-brand-900 px-4 py-3 text-sm text-white shadow-xl")}>
             {t.kind === "success" ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" /> : t.kind === "error" ? <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-300" /> : <Info className="mt-0.5 h-5 w-5 shrink-0 text-gold-300" />}
             <span className="flex-1">{t.text}</span>
             <button aria-label="Dismiss" onClick={() => setItems((x) => x.filter((y) => y.id !== t.id))} className="text-white/70 hover:text-white">
@@ -174,6 +175,20 @@ function ServiceWorker() {
   return null;
 }
 
+/** Haptics stay off. Any later vibrate() call is a no-op. */
+function DisableHaptics() {
+  useEffect(() => {
+    const nav = navigator as Navigator & { vibrate?: (pattern: number | number[]) => boolean };
+    if (typeof nav.vibrate !== "function") return;
+    try {
+      nav.vibrate = () => false;
+    } catch {
+      /* a few browsers expose vibrate as read-only */
+    }
+  }, []);
+  return null;
+}
+
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <I18nProvider>
@@ -182,6 +197,7 @@ export function Providers({ children }: { children: ReactNode }) {
           <ConfigHost>
             <AuthHost>
               <ServiceWorker />
+              <DisableHaptics />
               {DEMO_MODE && <DemoBanner />}
               {children}
             </AuthHost>

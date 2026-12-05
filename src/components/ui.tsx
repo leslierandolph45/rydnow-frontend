@@ -153,7 +153,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 
 export function Notice({ tone = "blue", icon, children, className }: { tone?: Tone; icon?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className={clsx("flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm ring-1 ring-inset", tones[tone], className)}>
+    <div role={tone === "red" ? "alert" : undefined} className={clsx("flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm ring-1 ring-inset", tone === "red" && "calm-in", tones[tone], className)}>
       {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
       <div className="min-w-0 flex-1">{children}</div>
     </div>
@@ -161,13 +161,33 @@ export function Notice({ tone = "blue", icon, children, className }: { tone?: To
 }
 
 export function Field({ label, hint, error, children, htmlFor }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor?: string }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const errId = useId();
+  useEffect(() => {
+    if (!error) return;
+    const el = rootRef.current?.querySelector<HTMLElement>("input, textarea, select");
+    if (!el) return;
+    el.setAttribute("aria-invalid", "true");
+    el.setAttribute("aria-describedby", errId);
+    el.focus();
+    return () => {
+      el.removeAttribute("aria-invalid");
+      if (el.getAttribute("aria-describedby") === errId) el.removeAttribute("aria-describedby");
+    };
+  }, [error, errId]);
   return (
-    <div className="space-y-1.5">
+    <div ref={rootRef} className="space-y-1.5">
       <label htmlFor={htmlFor} className="block text-sm font-semibold text-ink">
         {label}
       </label>
       {children}
-      {error ? <p className="text-xs font-medium text-red-700">{error}</p> : hint ? <p className="text-xs text-muted">{hint}</p> : null}
+      {error ? (
+        <p id={errId} role="alert" className="calm-in text-xs font-medium text-red-700">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="text-xs text-muted">{hint}</p>
+      ) : null}
     </div>
   );
 }
