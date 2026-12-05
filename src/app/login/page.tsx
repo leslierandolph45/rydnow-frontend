@@ -137,7 +137,7 @@ function LoginInner() {
         return;
       }
       const openRider = res.role === "rider" || ((role === "rider" || role === "both") && !!res.user.rider_profile);
-      const stored = res.role === "rider" || res.role === "customer" || res.role === "staff" ? res.role : openRider ? "rider" : "customer";
+      const stored = res.role === "rider" || res.role === "customer" ? res.role : openRider ? "rider" : "customer";
       signIn(res.access, res.refresh, stored);
       toast("success", mode === "register" ? "Welcome to Rydnow!" : "Signed in");
       const dest =

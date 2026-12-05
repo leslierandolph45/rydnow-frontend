@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { useT, type MsgKey } from "@/lib/i18n";
 import type { Role } from "@/lib/types";
 import { Logo } from "./Logo";
-import { useAuth, useQuery } from "./providers";
+import { clearRoleHandoff, roleHandoffPath, useAuth, useQuery } from "./providers";
 import { Skeleton } from "./ui";
 
 type Item = { href: string; label: MsgKey; icon: typeof Home; match?: (p: string) => boolean };
@@ -61,9 +61,24 @@ export function AppShell({ need, children }: { need: Role | "any"; children: Rea
   const ok = !loading && !!me && (need === "any" ? role === "customer" || role === "rider" : role === need);
   useEffect(() => {
     if (loading) return;
-    if (!me) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-    else if (role === "staff") router.replace("/login?staff=1");
-    else if (need !== "any" && role !== need) router.replace(role === "rider" ? "/rider" : "/home");
+    if (!me) {
+      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      return;
+    }
+    if (role === "staff") {
+      router.replace("/login?staff=1");
+      return;
+    }
+    const handoff = roleHandoffPath();
+    if (handoff && pathname === handoff) {
+      clearRoleHandoff();
+      return;
+    }
+    if (need !== "any" && role !== need) {
+      const home = role === "rider" ? "/rider" : "/home";
+      const dest = handoff && ((role === "rider" && handoff.startsWith("/rider")) || (role === "customer" && !handoff.startsWith("/rider"))) ? handoff : home;
+      if (pathname !== dest) router.replace(dest);
+    }
   }, [loading, me, role, need, router, pathname]);
   const unread = useUnread(ok);
   const items = role === "rider" ? RIDER : CUSTOMER;

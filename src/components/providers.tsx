@@ -103,6 +103,15 @@ type AuthState = {
 const AuthCtx = createContext<AuthState>({ me: null, role: null, loading: true, refreshMe: async () => {}, signIn: () => {}, switchRole: () => {}, logout: () => {} });
 export const useAuth = () => useContext(AuthCtx);
 
+/** Where switchRole is sending the user, so a shell for the old mode does not replace that path. */
+let roleHandoff: string | null = null;
+export function roleHandoffPath() {
+  return roleHandoff;
+}
+export function clearRoleHandoff() {
+  roleHandoff = null;
+}
+
 /** Staff stays staff. Otherwise keep the stored mode when that profile exists, then customer, then rider. */
 function resolveActiveRole(m: Me): Role {
   if (m.is_staff || m.roles?.includes("staff")) return "staff";
@@ -153,10 +162,12 @@ function AuthHost({ children }: { children: ReactNode }) {
     (next: "customer" | "rider", to?: string) => {
       const access = tokens.access;
       if (!access) return;
+      const dest = to ?? (next === "rider" ? "/rider" : "/home");
+      roleHandoff = dest;
       tokens.set(access, tokens.refresh ?? undefined, next);
       setRole(next);
       if (DEMO_MODE) void import("@/lib/demo").then(({ setDemoRole }) => setDemoRole(next));
-      router.push(to ?? (next === "rider" ? "/rider" : "/home"));
+      router.push(dest);
     },
     [router],
   );
