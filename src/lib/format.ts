@@ -38,7 +38,8 @@ export const SERVICES: Record<ServiceKey, { label: string; short: string; taglin
   "waste-bin": { label: "Waste collection", short: "Waste", tagline: "Bins picked up", color: "#0f8a5f", soft: "#dcf5ea" },
 };
 export function service(key: string) {
-  return SERVICES[key as ServiceKey] ?? { label: key, short: key, tagline: "", color: "#5b6684", soft: "#eef1f7" };
+  const name = key === "waste" ? "waste-bin" : key;
+  return SERVICES[name as ServiceKey] ?? { label: key, short: key, tagline: "", color: "#5b6684", soft: "#eef1f7" };
 }
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {

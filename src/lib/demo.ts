@@ -143,7 +143,9 @@ type State = {
   savedPromo?: string;
   offersMade?: number;
   accounts?: DemoAccounts;
+  quotes: StoredQuote[];
 };
+type StoredQuote = T.PriceQuote & { pickup: { lat: number; lng: number }; dropoff: { lat: number; lng: number } };
 
 function seedBooking(p: Partial<Bk> & { service_type: T.ServiceKey; status: T.BookingStatus; total: number; min: number }): Bk {
   const pickup = p.pickup ?? { address: "East Legon, A&C Mall", lat: 5.6355, lng: -0.1615, landmark: "A&C Mall car park", directions: "" };
@@ -261,6 +263,7 @@ function seed(): State {
     selfieAt: now() - 3600 * 1000,
     seq: 1000,
     referralApplied: false,
+    quotes: [],
   };
 }
 
@@ -272,6 +275,7 @@ function load(): State {
     mem = raw ? (JSON.parse(raw) as State) : seed();
     for (const b of mem.bookings) b.stops ??= [];
     for (const b of mem.riderJobs) b.stops ??= [];
+    mem.quotes ??= [];
   } catch {
     mem = seed();
   }
@@ -361,11 +365,7 @@ function simulate(s: State) {
       const n = s.offersMade ?? 0;
       s.offersMade = n + 1;
       const extra = n % 2 === 0 ? [LANDMARKS[6]!, LANDMARKS[5]!] : [];
-      const legs = [pick, ...extra, drop];
-      let d = 0;
-      for (let i = 1; i < legs.length; i++) d += km(legs[i - 1]!, legs[i]!);
-      const fare = (svc === "okada" ? Math.max(5, 5 + 2 * d) : Math.max(8, 8 + 2.5 * d)) + 2 * extra.length;
-      s.offer = { id: ++s.seq, booking_id: `demo-job-${s.seq}`, reference: `RYD-${Math.floor(100000 + Math.random() * 899999)}`, service_type: svc, pickup: pick.address, destination: drop.address, distance_km: (0.6 + Math.random() * 1.8).toFixed(2), expires_at: iso(t + CONFIG.rider.offer_ttl_seconds * 1000), fare: money(fare), pickup_lat: pick.lat, pickup_lng: pick.lng, destination_lat: drop.lat, destination_lng: drop.lng, pickup_landmark: pick.landmark, payment_method: Math.random() > 0.5 ? "momo" : "cash", estimated_distance_km: Math.round(d * 10) / 10, details: svc === "parcel" ? { size: "small", weight_kg: 2 } : {}, stops: extra.map((y, i) => ({ order: i + 1, address: y.address, lat: y.lat, lng: y.lng, landmark: y.landmark })), seconds_left: CONFIG.rider.offer_ttl_seconds, _at: t };
+      s.offer = { id: ++s.seq, booking_id: `demo-job-${s.seq}`, reference: `RYD-${Math.floor(100000 + Math.random() * 899999)}`, service_type: svc, pickup: pick.address, destination: drop.address, distance_km: "1.40", expires_at: iso(t + CONFIG.rider.offer_ttl_seconds * 1000), fare: "15.00", pickup_lat: pick.lat, pickup_lng: pick.lng, destination_lat: drop.lat, destination_lng: drop.lng, pickup_landmark: pick.landmark, payment_method: Math.random() > 0.5 ? "momo" : "cash", estimated_distance_km: 1.4, details: svc === "parcel" ? { size: "small", weight_kg: 2 } : {}, stops: extra.map((y, i) => ({ order: i + 1, address: y.address, lat: y.lat, lng: y.lng, landmark: y.landmark })), seconds_left: CONFIG.rider.offer_ttl_seconds, _at: t };
     }
   }
 }
@@ -400,71 +400,41 @@ function makeStops(service: T.ServiceKey, list: (T.StopInput & { landmark?: stri
 }
 const hidePins = (b: T.Booking): T.Booking => ({ ...b, stops: (b.stops ?? []).map(({ handover_pin, ...st }) => (void handover_pin, st)) });
 
-function quote(s: State, body: T.QuoteRequest): T.Quote {
-  const svc = CONFIG.services.find((x) => x.key === body.service_type);
-  if (!svc) fail(400, "Choose okada, parcel or waste-bin.");
-  if (body.pickup?.lat == null) fail(400, "Drop a pin for the pickup (latitude and longitude).");
-  let total: number, label = "Base fare", d = 0;
-  const details = body.details ?? {};
-  const stops = (body.stops ?? []).filter((x) => x && x.lat != null);
-  const f0 = svc.fare;
-  if (stops.length && body.service_type === "waste-bin") fail(400, "Stops aren't available for waste pickup.", "stops_not_allowed");
-  if (stops.length > (f0?.max_stops ?? 3)) fail(400, `You can add up to ${f0?.max_stops ?? 3} stops.`, "too_many_stops");
-  const stopFee = stops.length * Number(f0?.per_stop_fee ?? 0);
-  if (body.service_type === "waste-bin") {
-    const item = CONFIG.waste_price_items.find((i) => i.code === details.price_code) ?? CONFIG.waste_price_items[0]!;
-    const bins = Number(details.bin_count || 1);
-    total = Number(item.price) * (item.unit === "per_bin" ? bins : 1);
-    label = item.unit === "per_bin" ? `${item.label} × ${bins}` : item.label;
-  } else {
-    if (!body.destination || body.destination.lat == null) fail(400, "A drop-off pin and address are required.");
-    const path = [body.pickup, ...stops, body.destination];
-    for (let i = 1; i < path.length; i++) d += km(path[i - 1]!, path[i]!);
-    const f = svc.fare!;
-    total = Math.max(Number(f.minimum_fare), Number(f.base_fare) + Number(f.per_km) * d);
-  }
-  const lines: T.FareLine[] = [{ key: "base", label, amount: money(total) }];
-  if (stops.length) lines.push({ key: "stops", label: `${stops.length} extra stop${stops.length > 1 ? "s" : ""} × ${money(Number(f0!.per_stop_fee))}`, amount: money(stopFee) });
-  if (body.scheduled_for) lines.push({ key: "timing", label: "Book ahead", amount: "1.00" });
-  const subtotal = total + stopFee + (body.scheduled_for ? 1 : 0);
-  let discount = 0;
-  const promo = (body.promo_code || "").trim().toUpperCase();
-  if (promo) {
-    const p = findPromo(promo);
-    if (!p) fail(400, "This promo code is not valid.", "invalid_promo");
-    if (p.services.length && !p.services.includes(body.service_type)) fail(400, `${p.code} doesn't apply to this service.`, "invalid_promo");
-    if (subtotal < Number(p.minimum_order_value)) fail(400, `${p.code} needs a trip of at least GH₵${p.minimum_order_value}.`, "invalid_promo");
-    discount = p.discount_type === "percentage" ? (subtotal * Number(p.discount_value)) / 100 : Number(p.discount_value);
-    if (p.maximum_discount) discount = Math.min(discount, Number(p.maximum_discount));
-    discount = Math.min(discount, subtotal);
-    lines.push({ key: "discount", label: `Promo ${promo}`, amount: `-${money(discount)}` });
-  }
-  const final = subtotal - discount;
-  const fee = (final * Number(CONFIG.card_fee.pct)) / 100 + Number(CONFIG.card_fee.fixed);
-  return {
-    quote_token: `demo.${btoa(unescape(encodeURIComponent(JSON.stringify({ ...body, stops, total: final, stop_fee: stopFee, discount, promo, lines })))).replace(/=+$/, "")}`,
-    expires_in_seconds: 600,
+// Sample quote lines for demo mode. These strings are fixed display data, not a fare formula.
+function pricingQuote(s: State, body: Record<string, unknown>): T.PriceQuote {
+  const service = String(body.service_type || "");
+  if (service !== "okada" && service !== "parcel" && service !== "waste") fail(400, "Choose okada, parcel or waste.");
+  const pickup = (body.pickup ?? {}) as { lat?: number; lng?: number };
+  const dropoff = (body.dropoff ?? {}) as { lat?: number; lng?: number };
+  if (pickup.lat == null || pickup.lng == null) fail(400, "Drop a pin for the pickup (latitude and longitude).");
+  if (dropoff.lat == null || dropoff.lng == null) fail(400, "A drop-off pin is required.");
+  if (service === "parcel" && !(Number(body.weight_kg) > 0)) fail(400, "Enter the parcel weight in kilograms.");
+  if (service === "waste" && !(Number(body.bags) >= 1)) fail(400, "Choose how many bags to collect.");
+  const stored: StoredQuote = {
+    quote_id: `q-${++s.seq}`,
+    service_type: service,
     currency: "GHS",
-    service_type: body.service_type,
-    base_fare: money(total),
-    timing_label: body.scheduled_for ? "Book ahead" : "",
-    timing_adjustment: body.scheduled_for ? "1.00" : "0.00",
-    stop_count: stops.length,
-    per_stop_fee: f0?.per_stop_fee ?? "0.00",
-    stop_fee: money(stopFee),
-    subtotal: money(subtotal),
-    discount_amount: money(discount),
-    promo_code: promo,
-    total_fare: money(final),
-    estimated_distance_km: d.toFixed(2),
-    estimated_duration_minutes: body.service_type === "waste-bin" ? null : Math.max(4, Math.round((d / 22) * 60)),
-    pricing_source: { type: body.service_type === "waste-bin" ? "waste_price_item" : "service_fare", is_placeholder: true },
-    pickup: body.pickup,
-    destination: body.destination ?? null,
-    stops,
-    scheduled_for: body.scheduled_for ?? null,
-    fare_breakdown: { currency: "GHS", lines, total: money(final), tip: "0.00", amount_due: money(final), card_fee: { key: "card_processing_fee", label: "Card processing fee", amount: money(fee) }, amount_due_by_card: money(final + fee) },
+    total: "18.00",
+    expires_at: iso(now() + 10 * 60 * 1000),
+    pickup: { lat: pickup.lat, lng: pickup.lng },
+    dropoff: { lat: dropoff.lat, lng: dropoff.lng },
+    breakdown: {
+      base_fare: "8.00",
+      distance_km: "4.50",
+      distance_charge: "6.00",
+      duration_min: "12",
+      time_charge: "2.00",
+      item_charge: service === "okada" ? "0.00" : "2.00",
+      subtotal: "16.00",
+      multiplier: "1.20",
+      multipliers_applied: [{ name: "peak", value: "1.20" }],
+      minimum_applied: false,
+      source: "google",
+    },
   };
+  s.quotes.push(stored);
+  const { pickup: _pickup, dropoff: _dropoff, ...quote } = stored;
+  return quote;
 }
 
 function intent(amount: string, channel: "card" | "momo", purpose: string): T.PaymentIntent {
@@ -637,13 +607,26 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
   } else if ((x = m(/^\/landmarks\/(\d+)\/$/))) {
     s.places = s.places.filter((p) => p.id !== Number(x![1]));
     out = undefined;
-  } else if (path === "/quotes/") out = quote(s, b as unknown as T.QuoteRequest);
+  } else if (path === "/pricing/quote/") out = pricingQuote(s, b);
   else if (path === "/bookings/") {
     if (M === "POST") {
-      const token = String(b.quote_token || "");
-      const q = JSON.parse(decodeURIComponent(escape(atob(token.slice(5))))) as T.QuoteRequest & { total: number; stop_fee?: number; discount?: number; promo?: string; lines?: T.FareLine[] };
-      if (q.service_type === "parcel" && (q.stops ?? []).some((x) => !x.contact_name || !x.contact_phone)) fail(400, "Add a receiver name and phone for every parcel stop.", "stop_contact_required");
-      const bk = seedBooking({ service_type: q.service_type, status: q.scheduled_for ? "scheduled" : "pending", total: q.total, min: 0, payment_method: String(b.payment_method) as T.PaymentMethod, pickup: { ...q.pickup, landmark: String(b.pickup_landmark || q.pickup.landmark || ""), directions: String(b.pickup_directions || "") }, destination: q.destination ?? undefined, details: q.details });
+      const stored = s.quotes.find((q) => q.quote_id === String(b.quote_id || ""));
+      if (!stored || Date.parse(stored.expires_at) <= now()) fail(400, "This fare quote has expired. Please get a new one.", "quote_expired");
+      const service = (stored.service_type === "waste" ? "waste-bin" : stored.service_type) as T.ServiceKey;
+      const pickup = (b.pickup ?? {}) as { address?: string; lat?: number; lng?: number; landmark?: string; directions?: string };
+      const dropoff = (b.dropoff ?? {}) as { address?: string; lat?: number; lng?: number };
+      const stops = (Array.isArray(b.stops) ? b.stops : []) as T.StopInput[];
+      if (service === "parcel" && stops.some((x) => !x.contact_name || !x.contact_phone)) fail(400, "Add a receiver name and phone for every parcel stop.", "stop_contact_required");
+      const bk = seedBooking({
+        service_type: service,
+        status: b.scheduled_for ? "scheduled" : "pending",
+        total: Number(stored.total),
+        min: 0,
+        payment_method: String(b.payment_method) as T.PaymentMethod,
+        pickup: { address: String(pickup.address || "Pickup"), lat: Number(pickup.lat ?? stored.pickup.lat), lng: Number(pickup.lng ?? stored.pickup.lng), landmark: String(b.pickup_landmark || pickup.landmark || ""), directions: String(b.pickup_directions || pickup.directions || "") },
+        destination: { address: String(dropoff.address || "Drop-off"), lat: Number(dropoff.lat ?? stored.dropoff.lat), lng: Number(dropoff.lng ?? stored.dropoff.lng) },
+        details: service === "parcel" ? { weight_kg: b.weight_kg, size: b.size } : service === "waste-bin" ? { bags: b.bags } : {},
+      });
       bk.rider_info = null;
       bk.rider_id = null;
       bk.customer_rating = null;
@@ -652,16 +635,14 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
       bk.handover_verified = false;
       bk.passenger_name = String(b.passenger_name || "");
       bk.recipient_name = String(b.recipient_name || "");
-      bk.scheduled_for = q.scheduled_for ?? null;
-      bk.stops = makeStops(q.service_type, q.stops);
-      bk.stop_fee = money(q.stop_fee ?? 0);
-      bk.discount_amount = money(q.discount ?? 0);
-      if (q.lines && bk.fare_breakdown) bk.fare_breakdown = { ...bk.fare_breakdown, lines: q.lines };
-      if (q.promo && q.promo === s.savedPromo) s.savedPromo = "";
+      bk.scheduled_for = b.scheduled_for ? String(b.scheduled_for) : null;
+      bk.stops = makeStops(service, stops);
+      bk.fare_breakdown = { currency: "GHS", lines: [{ key: "base", label: "Base fare", amount: stored.breakdown.base_fare }, { key: "distance", label: "Distance", amount: stored.breakdown.distance_charge }, { key: "time", label: "Time", amount: stored.breakdown.time_charge }], total: stored.total, tip: "0.00", amount_due: stored.total, card_fee: { key: "card_processing_fee", label: "Card processing fee", amount: "0.00" }, amount_due_by_card: stored.total };
+      if (b.promo_code && String(b.promo_code) === s.savedPromo) s.savedPromo = "";
       bk.start_pin = String(Math.floor(1000 + Math.random() * 8999));
-      if (q.service_type === "parcel") bk.handover_pin = String(Math.floor(1000 + Math.random() * 8999));
+      if (service === "parcel") bk.handover_pin = String(Math.floor(1000 + Math.random() * 8999));
       bk._created = now();
-      bk._sim = !q.scheduled_for;
+      bk._sim = !b.scheduled_for;
       bk.created_at = iso();
       s.bookings.unshift(bk);
       notice(s, "Booking received", `We're finding you a rider for ${bk.reference}.`, "booking.created");

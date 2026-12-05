@@ -179,7 +179,7 @@ async function customerFlow(browser) {
   await page.getByTestId("add-stop").click();
   await pickPlace(page, /^Stop 2/, "Circle", "Kwame Nkrumah Circle");
   await page.getByTestId("stop-row-2").waitFor();
-  await page.getByTestId("live-fare").getByText(/Includes 2 stops/).first().waitFor({ timeout: 15000 }).catch(() => fail("live fare didn't show the stop fee"));
+  await page.getByTestId("live-fare").getByText(/Base fare/).first().waitFor({ timeout: 15000 }).catch(() => fail("live fare didn't show the server breakdown"));
   await page.getByTestId("promo-applied").first().waitFor({ timeout: 15000 }).catch(() => fail("saved promo wasn't applied on the book screen"));
   log(`  ✓ live fare with 2 stops: ${(await page.getByTestId("live-fare").textContent()).replace(/\s+/g, " ").trim()}`);
   await shot(page, "14-book-with-stops");
@@ -187,8 +187,9 @@ async function customerFlow(browser) {
   await page.getByTestId("quote-total").waitFor({ timeout: 15000 });
   const total = await page.getByTestId("quote-total").textContent();
   log(`  ✓ quote ${total}`);
-  if (!(await page.getByText(/2 extra stops/).count())) fail("confirm screen has no '2 extra stops' fare line");
-  if (!(await page.getByText(new RegExp(`Promo ${PROMO}`)).count())) fail("confirm screen has no promo discount line");
+  if (!(await page.getByText(/Base fare/).count())) fail("confirm screen has no base fare from the quote");
+  if (!(await page.getByText(/Distance from Google/).count())) fail("confirm screen does not name the route source");
+  if (!(await page.getByText(new RegExp(`Promo ${PROMO}`)).count())) fail("confirm screen has no promo code");
   await shot(page, "02-customer-quote-confirm");
   await page.getByTestId("confirm-booking").click();
   await page.waitForURL(/\/trips\/[^/]+$/, { timeout: 15000 });
