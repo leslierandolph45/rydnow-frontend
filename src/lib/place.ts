@@ -157,3 +157,13 @@ export function stopErrorIndex(message: string | null | undefined): number | nul
   const match = message.match(/(\d+)/);
   return match ? Number(match[1]) - 1 : null;
 }
+
+/** Drop a pickup, drop-off, or stop banner once that point has coordinates. Other errors stay. */
+export function clearedLocationError(
+  current: string | null,
+  update: { kind: "pickup" | "dropoff" | "stop"; point: Point | null; stopIndex?: number },
+): string | null {
+  if (!current || !readCoords(update.point)) return current;
+  if (update.kind === "stop") return stopErrorIndex(current) === update.stopIndex ? null : current;
+  return locationErrorKind(current) === update.kind ? null : current;
+}
