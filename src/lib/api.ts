@@ -240,7 +240,10 @@ export const api = {
       }
     },
   },
-  quote: (b: T.QuoteRequest) => post<T.Quote>("/quotes/", b),
+  /** Server-priced quote. The app displays this payload and never calculates a fare. */
+  pricing: {
+    quote: (b: T.PriceQuoteRequest) => post<T.PriceQuote>("/pricing/quote/", b),
+  },
   bookings: {
     list: () => get<T.Booking[]>("/bookings/"),
     create: (b: Record<string, unknown>) => post<T.Booking>("/bookings/", b),

@@ -95,6 +95,39 @@ export type QuoteRequest = {
   details?: Record<string, unknown>;
 };
 
+/** Service keys on POST /api/pricing/quote/. The app's waste service is "waste-bin". */
+export type PricingService = "okada" | "parcel" | "waste";
+export type PriceQuoteRequest = {
+  service_type: PricingService;
+  pickup: { lat: number; lng: number };
+  dropoff: { lat: number; lng: number };
+  weight_kg?: number;
+  bags?: number;
+};
+export type AppliedMultiplier = { name: string; value: string };
+export type PriceBreakdown = {
+  base_fare: string;
+  distance_km: string;
+  distance_charge: string;
+  duration_min: string;
+  time_charge: string;
+  item_charge: string;
+  subtotal: string;
+  multiplier: string;
+  multipliers_applied: AppliedMultiplier[];
+  minimum_applied: boolean;
+  /** Routing source for distance and duration: google, osrm, or haversine. */
+  source?: string;
+};
+export type PriceQuote = {
+  quote_id: string;
+  service_type: PricingService;
+  currency: "GHS";
+  total: string;
+  breakdown: PriceBreakdown;
+  expires_at: string;
+};
+
 export type RiderInfo = { first_name: string; rider_code: string; plate_number: string; bike: string; rating: number | null; completed_trips: number; photo_url: string | null };
 export type Tracking = {
   reference: string;

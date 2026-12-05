@@ -2,16 +2,17 @@
 
 import { ArrowDown, ArrowUp, Calendar, ChevronRight, CreditCard, Minus, Plus, Smartphone, Tag, Users, Wallet as WalletIcon, Banknote, Clock, Route, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Map } from "@/components/Map";
 import { PlaceField } from "@/components/PlacePicker";
 import { useConfig, useLocation, useQuery, useToast } from "@/components/providers";
-import { Badge, Button, Card, Field, Input, Notice, Segmented, ServiceIcon, Skeleton, Textarea, TopBar } from "@/components/ui";
+import { Button, Card, Field, Input, Notice, Segmented, ServiceIcon, Textarea, TopBar } from "@/components/ui";
 import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
-import { clearedLocationError, dropoffChoiceError, pickupChoiceError, stopChoiceError } from "@/lib/place";
 import { appUrl, money, NETWORK_LABEL, normalisePhone, service } from "@/lib/format";
 import { useT } from "@/lib/i18n";
-import type { Point, Quote, QuoteRequest, ServiceKey, StopInput } from "@/lib/types";
+import { clearedLocationError, dropoffChoiceError, pickupChoiceError, stopChoiceError } from "@/lib/place";
+import { bookingCreateBody, buildQuoteRequest, isQuoteExpired, multiplierLabel, QUOTE_DEBOUNCE_MS, quoteInputKey, quoteRows, routeSourceLabel, secondsUntilExpiry, toPricingService } from "@/lib/pricing";
+import type { Point, PriceQuote, ServiceKey, StopInput } from "@/lib/types";
 
 type StopRow = { key: number; point: Point | null; contact_name: string; contact_phone: string; note: string };
 const NO_STOPS: StopRow[] = [];
@@ -40,37 +41,30 @@ function BookInner() {
   const [step, setStep] = useState<"plan" | "confirm">("plan");
   const [pickup, setPickup] = useState<Point | null>(null);
   const [dropoff, setDropoff] = useState<Point | null>(null);
-  // okada
   const [forOther, setForOther] = useState(false);
   const [otherName, setOtherName] = useState("");
   const [otherPhone, setOtherPhone] = useState("");
-  // parcel
   const [size, setSize] = useState("small");
   const [what, setWhat] = useState("");
+  const [weight, setWeight] = useState("");
   const [recName, setRecName] = useState("");
   const [recPhone, setRecPhone] = useState("");
-  // waste
-  const [priceCode, setPriceCode] = useState("");
-  const [bins, setBins] = useState(1);
-  // all
+  const [bags, setBags] = useState(1);
   const [notes, setNotes] = useState("");
   const [when, setWhen] = useState<"now" | "later">("now");
   const [at, setAt] = useState("");
   const [promo, setPromo] = useState((sp.get("promo") || "").toUpperCase());
   const [promoInput, setPromoInput] = useState("");
   const [promoOpen, setPromoOpen] = useState(false);
-  // multi-stop (okada + parcel)
   const [stops, setStops] = useState<StopRow[]>([]);
   const stopSeq = useRef(1);
-  const [live, setLive] = useState<{ total: string; stopFee: string; stopCount: number; discount: string; promoUsed: string } | null>(null);
-  const [liveErr, setLiveErr] = useState<string | null>(null);
-  const [liveBusy, setLiveBusy] = useState(false);
-  const liveReq = useRef(0);
-  // quote/confirm
-  const [quote, setQuote] = useState<Quote | null>(null);
-  const [expiresAt, setExpiresAt] = useState(0);
+  const [quote, setQuote] = useState<PriceQuote | null>(null);
+  const [quoteBusy, setQuoteBusy] = useState(false);
+  const [quoteErr, setQuoteErr] = useState<string | null>(null);
+  const [needsConfirm, setNeedsConfirm] = useState(false);
   const [now, setNow] = useState(0);
-  const [quoting, setQuoting] = useState(false);
+  const quoteReq = useRef(0);
+  const expiryFor = useRef("");
   const [err, setErr] = useState<string | null>(null);
   const [pay, setPay] = useState<Pay>("cash");
   const [network, setNetwork] = useState("mtn");
@@ -106,18 +100,10 @@ function BookInner() {
     if (def) setCardId(def.id);
   }, [cards.data]);
 
-  const wasteItems = useMemo(() => (config?.waste_price_items ?? []).filter((w) => w.kind !== "subscription"), [config]);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- first admin price item by default
-    if (svc === "waste-bin" && !priceCode && wasteItems[0]) setPriceCode(wasteItems[0].code);
-  }, [svc, priceCode, wasteItems]);
-  const wasteItem = wasteItems.find((w) => w.code === priceCode);
   const svcCfg = config?.services.find((s) => s.key === svc);
   const maxStops = svc === "waste-bin" ? 0 : (svcCfg?.fare?.max_stops ?? 0);
-  const perStopFee = svcCfg?.fare?.per_stop_fee ?? "0";
   const activeStops = maxStops > 0 ? stops : NO_STOPS;
 
-  // A promo saved on the Promotions screen is applied to the next booking automatically.
   const promos = useQuery(() => api.promos.list(), []);
   const savedApplied = useRef(false);
   useEffect(() => {
@@ -152,21 +138,73 @@ function BookInner() {
       .filter((r) => r.point && r.point.lat != null)
       .map((r) => ({ ...r.point!, contact_name: r.contact_name.trim(), contact_phone: normalisePhone(r.contact_phone) || r.contact_phone.trim(), note: r.note.trim() }));
 
-  // countdown on the held price
+  const weightKg = Number(weight);
+  const liveKey = quoteInputKey({ service: svc, pickup, dropoff, weightKg: Number.isFinite(weightKg) ? weightKg : null, bags });
+
+  const refreshQuote = useCallback(
+    async (reason: "input" | "expired" | "retry") => {
+      const body = buildQuoteRequest({ service: svc, pickup, dropoff, weightKg: Number(weight), bags });
+      if (!body) {
+        setQuote(null);
+        setQuoteErr(null);
+        setQuoteBusy(false);
+        return null;
+      }
+      const n = ++quoteReq.current;
+      setQuoteBusy(true);
+      try {
+        const next = await api.pricing.quote(body);
+        if (n !== quoteReq.current) return null;
+        setQuote(next);
+        setQuoteErr(null);
+        setNeedsConfirm(reason === "expired");
+        if (reason === "expired") toast("info", "That price expired. Here's the new one — please confirm it.");
+        return next;
+      } catch (e) {
+        if (n !== quoteReq.current) return null;
+        setQuoteErr(errorMessage(e));
+        return null;
+      } finally {
+        if (n === quoteReq.current) setQuoteBusy(false);
+      }
+    },
+    [svc, pickup, dropoff, weight, bags, toast],
+  );
+
   useEffect(() => {
-    if (!expiresAt) return;
+    if (!liveKey) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the price until the route is complete
+      setQuote(null);
+      setQuoteErr(null);
+      setQuoteBusy(false);
+      return;
+    }
+    const id = setTimeout(() => void refreshQuote("input"), QUOTE_DEBOUNCE_MS);
+    return () => clearTimeout(id);
+  }, [liveKey, refreshQuote]);
+
+  useEffect(() => {
+    if (!quote) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [expiresAt]);
-  const left = expiresAt ? Math.max(0, Math.round((expiresAt - now) / 1000)) : 0;
+  }, [quote]);
+
+  useEffect(() => {
+    if (!quote || !isQuoteExpired(quote, now || Date.now())) return;
+    if (expiryFor.current === quote.quote_id) return;
+    expiryFor.current = quote.quote_id;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a held price is fetched again when it expires
+    void refreshQuote(step === "confirm" ? "expired" : "input");
+  }, [now, quote, step, refreshQuote]);
+
+  const left = quote ? secondsUntilExpiry(quote.expires_at, now || Date.now()) : 0;
+  const quotedTotal = quote ? Number(quote.total) : 0;
 
   function validate(): string | null {
     const pickupErr = pickupChoiceError(pickup, svc === "waste-bin");
     if (pickupErr) return pickupErr;
-    if (svc !== "waste-bin") {
-      const dropErr = dropoffChoiceError(dropoff);
-      if (dropErr) return dropErr;
-    }
+    const dropErr = dropoffChoiceError(dropoff);
+    if (dropErr) return dropErr;
     for (let i = 0; i < activeStops.length; i++) {
       const stopErr = stopChoiceError(activeStops[i]?.point, i);
       if (stopErr) return stopErr;
@@ -176,8 +214,9 @@ function BookInner() {
       if (noContact >= 0) return `Add who receives the parcel at stop ${noContact + 1} (name and Ghana phone number).`;
     }
     if (svc === "okada" && forOther && (!otherName.trim() || !normalisePhone(otherPhone))) return "Add the rider's passenger name and a Ghana phone number.";
+    if (svc === "parcel" && !(Number(weight) > 0)) return "Enter the parcel weight in kilograms.";
     if (svc === "parcel" && (!recName.trim() || !normalisePhone(recPhone))) return "Add who receives the parcel and their phone number.";
-    if (svc === "waste-bin" && !priceCode) return "Choose what we're collecting.";
+    if (svc === "waste-bin" && bags < 1) return "Choose how many bags to collect.";
     if (when === "later") {
       if (!at) return "Pick a date and time.";
       if (new Date(at).getTime() < Date.now() + 10 * 60000) return "Schedule at least 10 minutes from now.";
@@ -185,128 +224,54 @@ function BookInner() {
     return null;
   }
 
-  const getQuote = useCallback(
-    async (promoCode = promo) => {
-      const v = validate();
-      if (v) {
-        setErr(v);
-        return null;
-      }
-      setErr(null);
-      setQuoting(true);
-      const details: Record<string, unknown> = {};
-      if (svc === "parcel") Object.assign(details, { size, item_description: what.trim() });
-      if (svc === "waste-bin") Object.assign(details, { price_code: priceCode, bin_count: bins });
-      const body: QuoteRequest = {
-        service_type: svc,
-        pickup: pickup!,
-        ...(svc !== "waste-bin" ? { destination: dropoff! } : {}),
-        ...(activeStops.length ? { stops: stopsBody(activeStops) } : {}),
-        scheduled_for: when === "later" && at ? new Date(at).toISOString() : null,
-        promo_code: promoCode || undefined,
-        details,
-      };
-      try {
-        const q = await api.quote(body);
-        setQuote(q);
-        setNow(Date.now());
-        setExpiresAt(Date.now() + q.expires_in_seconds * 1000);
-        setStep("confirm");
-        return q;
-      } catch (e) {
-        setErr(errorMessage(e));
-        return null;
-      } finally {
-        setQuoting(false);
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [svc, pickup, dropoff, activeStops, forOther, otherName, otherPhone, size, what, recName, recPhone, priceCode, bins, when, at, promo],
-  );
-
-  // Live fare on the plan screen: re-quotes (debounced) whenever the route or stops change.
-  const liveKey = JSON.stringify([svc, pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng, activeStops.map((x) => [x.point?.lat, x.point?.lng]), priceCode, bins, when, at, promo]);
-  useEffect(() => {
-    if (step !== "plan") return;
-    const ready = pickup?.lat != null && (svc === "waste-bin" ? !!priceCode : dropoff?.lat != null) && activeStops.every((x) => x.point?.lat != null) && !(when === "later" && !at);
-    if (!ready) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the estimate until the route is complete
-      setLive(null);
-      setLiveErr(null);
+  function seePrice() {
+    const v = validate();
+    if (v) {
+      setErr(v);
       return;
     }
-    const n = ++liveReq.current;
-    const id = setTimeout(async () => {
-      setLiveBusy(true);
-      try {
-        const details: Record<string, unknown> = svc === "parcel" ? { size } : svc === "waste-bin" ? { price_code: priceCode, bin_count: bins } : {};
-        const q = await api.quote({
-          service_type: svc,
-          pickup: pickup!,
-          ...(svc !== "waste-bin" ? { destination: dropoff! } : {}),
-          ...(activeStops.length ? { stops: stopsBody(activeStops) } : {}),
-          scheduled_for: when === "later" && at ? new Date(at).toISOString() : null,
-          promo_code: promo || undefined,
-          details,
-        });
-        if (n !== liveReq.current) return;
-        setLive({ total: q.total_fare, stopFee: q.stop_fee ?? "0", stopCount: q.stop_count ?? 0, discount: q.discount_amount, promoUsed: q.promo_code });
-        setLiveErr(null);
-      } catch (e) {
-        if (n !== liveReq.current) return;
-        setLive(null);
-        setLiveErr(errorMessage(e));
-      } finally {
-        if (n === liveReq.current) setLiveBusy(false);
-      }
-    }, 600);
-    return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveKey, step]);
-
-  async function applyPromo(raw: string) {
-    const code = raw.trim().toUpperCase();
-    const q = await getQuote(code);
-    if (!q) return;
-    if (code && !q.promo_code) {
-      toast("error", `“${code}” can't be used on this booking.`);
-      setPromo("");
-    } else {
-      setPromo(code);
-      setPromoInput("");
-      setPromoOpen(false);
-      if (code) toast("success", `Promo ${code} applied — you save ${money(q.discount_amount)}`);
+    if (!quote || quoteErr || isQuoteExpired(quote)) {
+      setErr("We're still getting the price. Please try again.");
+      void refreshQuote("retry");
+      return;
     }
+    setErr(null);
+    setNeedsConfirm(false);
+    setStep("confirm");
   }
-  const offerCount = promos.data?.results.length ?? 0;
 
   const walletBalance = Number(wallet.data?.balance ?? 0) + Number(wallet.data?.bonus_credit ?? 0);
-  const total = quote ? Number(quote.total_fare) : 0;
-  const totalDue = pay === "card" && quote ? quote.fare_breakdown.amount_due_by_card : quote?.total_fare;
-  const cardFee = quote ? Number(quote.fare_breakdown.card_fee?.amount ?? 0) : 0;
 
   async function confirm() {
     if (!quote) return;
-    if (left <= 0) {
-      toast("info", "That price expired — here is a fresh one.");
-      await getQuote();
+    if (isQuoteExpired(quote)) {
+      await refreshQuote("expired");
       return;
     }
     if (pay === "momo" && !normalisePhone(momoPhone)) return setErr("Enter the Mobile Money number to charge.");
-    if (pay === "wallet" && walletBalance < total) return setErr("Your wallet doesn't have enough. Top up or choose another way to pay.");
+    if (pay === "wallet" && walletBalance < quotedTotal) return setErr("Your wallet doesn't have enough. Top up or choose another way to pay.");
     setErr(null);
     setBooking(true);
     try {
-      const b = await api.bookings.create({
-        quote_token: quote.quote_token,
-        payment_method: pay,
-        notes: notes.trim(),
-        pickup_landmark: pickup?.landmark ?? "",
-        pickup_directions: pickup?.directions ?? "",
-        ...(svc === "okada" && forOther ? { passenger_name: otherName.trim(), passenger_phone: normalisePhone(otherPhone) } : {}),
-        ...(svc === "parcel" ? { recipient_name: recName.trim(), recipient_phone: normalisePhone(recPhone) } : {}),
-        ...(pay === "card" && typeof cardId === "number" ? { saved_card_id: cardId } : {}),
-      });
+      const b = await api.bookings.create(
+        bookingCreateBody({
+          quote_id: quote.quote_id,
+          service_type: toPricingService(svc) ?? "okada",
+          payment_method: pay,
+          notes: notes.trim(),
+          pickup_landmark: pickup?.landmark ?? "",
+          pickup_directions: pickup?.directions ?? "",
+          pickup: pickup ? { address: pickup.address, lat: pickup.lat, lng: pickup.lng, landmark: pickup.landmark ?? "", directions: pickup.directions ?? "" } : undefined,
+          dropoff: dropoff ? { address: dropoff.address, lat: dropoff.lat, lng: dropoff.lng, landmark: dropoff.landmark ?? "" } : undefined,
+          ...(activeStops.length ? { stops: stopsBody(activeStops) } : {}),
+          ...(when === "later" && at ? { scheduled_for: new Date(at).toISOString() } : {}),
+          ...(promo ? { promo_code: promo } : {}),
+          ...(svc === "okada" && forOther ? { passenger_name: otherName.trim(), passenger_phone: normalisePhone(otherPhone) } : {}),
+          ...(svc === "parcel" ? { weight_kg: Number(weight), size, item_description: what.trim(), recipient_name: recName.trim(), recipient_phone: normalisePhone(recPhone) } : {}),
+          ...(svc === "waste-bin" ? { bags } : {}),
+          ...(pay === "card" && typeof cardId === "number" ? { saved_card_id: cardId } : {}),
+        }),
+      );
       if (pay === "momo" || pay === "card") {
         try {
           const intent = await api.bookings.pay(b.id, pay === "momo" ? { method: "momo", network, phone: normalisePhone(momoPhone)! } : { method: "card", ...(typeof cardId === "number" ? { saved_card_id: cardId } : {}), callback_url: appUrl(`/payments/callback?booking=${b.id}`) });
@@ -322,9 +287,9 @@ function BookInner() {
       }
       router.replace(`/trips/${b.id}`);
     } catch (e) {
-      if (e instanceof ApiError && (e.code === "quote_expired" || e.code === "tampered_quote")) {
+      if (e instanceof ApiError && e.status === 400 && (e.code === "quote_expired" || e.code === "tampered_quote")) {
         toast("info", errorMessage(e));
-        await getQuote();
+        await refreshQuote("expired");
       } else setErr(errorMessage(e));
     } finally {
       setBooking(false);
@@ -337,23 +302,23 @@ function BookInner() {
     d.setSeconds(0, 0);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
+  const routeStops = activeStops.flatMap((x) => (x.point && x.point.lat != null ? [x.point] : []));
 
   if (step === "confirm" && quote) {
-    const placeholder = !!quote.pricing_source?.is_placeholder;
     return (
       <div className="pb-40">
         <TopBar title="Confirm your booking" back={false} action={<Button variant="ghost" size="sm" onClick={() => setStep("plan")}>Edit</Button>} />
         <Card className="overflow-hidden p-0">
-          <Map height={190} pickup={quote.pickup} dropoff={quote.destination} stops={quote.stops ?? []} />
+          <Map height={190} pickup={pickup} dropoff={dropoff} stops={routeStops} />
           <div className="space-y-1 p-4">
             <div className="flex items-start gap-3">
               <ServiceIcon value={svc} size={44} />
               <div className="min-w-0 flex-1">
                 <p className="font-bold">{meta.label}</p>
-                <p className="truncate text-sm text-muted">{quote.pickup.address}{quote.destination ? ` → ${quote.destination.address}` : ""}</p>
-                {!!quote.stops?.length && (
+                <p className="truncate text-sm text-muted">{pickup?.address}{dropoff ? ` → ${dropoff.address}` : ""}</p>
+                {routeStops.length > 0 && (
                   <ol className="mt-1 space-y-0.5 text-sm" aria-label="Stops">
-                    {quote.stops.map((st, i) => (
+                    {routeStops.map((st, i) => (
                       <li key={i} className="flex items-center gap-2">
                         <span className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-brand-900 text-[10px] font-extrabold text-brand-900">{i + 1}</span>
                         <span className="truncate">{st.address}</span>
@@ -362,19 +327,15 @@ function BookInner() {
                   </ol>
                 )}
                 <p className="mt-1 flex flex-wrap gap-3 text-xs text-muted">
-                  {svc !== "waste-bin" && (
+                  <span className="flex items-center gap-1">
+                    <Route className="h-3.5 w-3.5" /> {quote.breakdown.distance_km} km
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5" /> about {quote.breakdown.duration_min} min
+                  </span>
+                  {when === "later" && at && (
                     <span className="flex items-center gap-1">
-                      <Route className="h-3.5 w-3.5" /> {Number(quote.estimated_distance_km).toFixed(1)} km
-                    </span>
-                  )}
-                  {quote.estimated_duration_minutes ? (
-                    <span className="flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" /> about {quote.estimated_duration_minutes} min
-                    </span>
-                  ) : null}
-                  {quote.scheduled_for && (
-                    <span className="flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5" /> {new Date(quote.scheduled_for).toLocaleString("en-GB", { timeZone: "Africa/Accra", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                      <Calendar className="h-3.5 w-3.5" /> {new Date(at).toLocaleString("en-GB", { timeZone: "Africa/Accra", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                     </span>
                   )}
                 </p>
@@ -383,46 +344,30 @@ function BookInner() {
           </div>
         </Card>
 
-        <Card className="mt-3 space-y-2" aria-label="Price">
-          {quote.fare_breakdown.lines.map((l) => (
-            <div key={l.key} className="flex justify-between text-[15px]">
-              <span className="text-muted">{l.label}</span>
-              <span className={l.amount.startsWith("-") ? "font-semibold text-emerald-700" : "font-semibold"}>{money(l.amount)}</span>
-            </div>
-          ))}
-          {pay === "card" && cardFee > 0 && (
-            <div className="flex justify-between text-[15px]">
-              <span className="text-muted">{t("book.cardFee")}</span>
-              <span className="font-semibold">{money(cardFee)}</span>
-            </div>
-          )}
-          <div className="flex items-end justify-between border-t border-line pt-2">
-            <span className="font-bold">{pay === "card" && cardFee > 0 ? t("book.totalByCard") : t("book.total")}</span>
-            <span className="text-2xl font-extrabold text-brand-900" data-testid="quote-total">{money(totalDue)}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-            <span className={left < 60 ? "font-semibold text-red-600" : ""}>{left > 0 ? `Price held for ${fmtLeft(left)}` : "Price expired — confirming fetches a new one"}</span>
-            {placeholder && <Badge tone="gold">Sample price set by admin</Badge>}
-          </div>
-        </Card>
+        <div className="mt-3">
+          <PriceDetails quote={quote} busy={quoteBusy} error={quoteErr} onRetry={() => void refreshQuote("retry")} held={left > 0 ? `Price held for ${fmtLeft(left)}` : "Price expired — confirming fetches a new one"} heldUrgent={left < 60} />
+        </div>
+        {needsConfirm && <Notice tone="gold" className="mt-3">Please confirm the new price before we book.</Notice>}
 
-        {/* promo */}
         <PromoBox
           className="mt-3"
-          applied={quote.promo_code}
-          saving={quote.discount_amount}
-          requested={promo}
+          applied={promo}
+          saving={null}
+          requested=""
           offers={offerCount}
           open={promoOpen}
           setOpen={setPromoOpen}
           input={promoInput}
           setInput={setPromoInput}
-          busy={quoting}
-          onApply={(c) => void applyPromo(c)}
-          onRemove={() => void applyPromo("")}
+          busy={false}
+          onApply={(c) => {
+            setPromo(c.trim().toUpperCase());
+            setPromoInput("");
+            setPromoOpen(false);
+          }}
+          onRemove={() => setPromo("")}
         />
 
-        {/* pay with */}
         <section className="mt-4" aria-label={t("book.payWith")}>
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted">{t("book.payWith")}</h2>
           <div className="space-y-2" role="radiogroup">
@@ -430,14 +375,14 @@ function BookInner() {
               [
                 { key: "cash", icon: Banknote, title: "Cash", sub: "Pay the rider at the end" },
                 { key: "momo", icon: Smartphone, title: "Mobile Money", sub: "MTN, Telecel or AirtelTigo" },
-                { key: "card", icon: CreditCard, title: "Visa or Mastercard", sub: cardFee > 0 ? `Card fee ${money(cardFee)} shown separately` : "No extra card fee right now" },
+                { key: "card", icon: CreditCard, title: "Visa or Mastercard", sub: "Pay securely with Paystack" },
                 { key: "wallet", icon: WalletIcon, title: "Rydnow wallet", sub: wallet.data ? `Balance ${money(walletBalance)}` : "Loading balance…" },
               ] as const
             )
               .filter((m) => !config || config.payment_methods.includes(m.key))
               .map((m) => {
                 const on = pay === m.key;
-                const short = m.key === "wallet" && wallet.data && walletBalance < total;
+                const short = m.key === "wallet" && wallet.data && walletBalance < quotedTotal;
                 return (
                   <div key={m.key} className={`rounded-2xl bg-white ring-1 transition ${on ? "ring-2 ring-brand-600" : "ring-line"}`}>
                     <button type="button" role="radio" aria-checked={on} onClick={() => setPay(m.key)} className="flex min-h-16 w-full items-center gap-3 px-4 text-left">
@@ -488,7 +433,7 @@ function BookInner() {
         <div className="pb-safe fixed inset-x-0 bottom-16 z-[950] border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:bottom-0 lg:left-64">
           <div className="mx-auto max-w-lg lg:max-w-3xl">
             <Button variant="gold" size="lg" block onClick={() => void confirm()} loading={booking} data-testid="confirm-booking">
-              {t("book.confirm")} · {money(totalDue)}
+              {needsConfirm ? "Confirm new price" : t("book.confirm")} · {money(quote.total)}
             </Button>
           </div>
         </div>
@@ -508,7 +453,7 @@ function BookInner() {
       {svcCfg && !svcCfg.bookable && <Notice tone="gold" className="mt-3">{meta.label} is paused right now. Please try again later.</Notice>}
 
       <div className="mt-4 overflow-hidden rounded-3xl ring-1 ring-line">
-        <Map height={180} pickup={pickup} dropoff={svc === "waste-bin" ? null : dropoff} me={pos} stops={activeStops.flatMap((x) => (x.point && x.point.lat != null ? [x.point] : []))} />
+        <Map height={180} pickup={pickup} dropoff={dropoff} me={pos} stops={routeStops} />
       </div>
 
       <div className="mt-3 space-y-2">
@@ -540,16 +485,14 @@ function BookInner() {
             )}
           </div>
         ))}
-        {svc !== "waste-bin" && <PlaceField kind="dropoff" label={t("book.dropoff")} value={dropoff} onPick={(p) => { setDropoff(p); setErr((e) => clearedLocationError(e, { kind: "dropoff", point: p })); }} tone="gold" placeholder={t("home.whereTo")} />}
+        <PlaceField kind="dropoff" label={svc === "waste-bin" ? "Drop-off" : t("book.dropoff")} value={dropoff} onPick={(p) => { setDropoff(p); setErr((e) => clearedLocationError(e, { kind: "dropoff", point: p })); }} tone="gold" placeholder={t("home.whereTo")} />
         {maxStops > 0 && activeStops.length < maxStops && (
           <button type="button" onClick={addStop} data-testid="add-stop" className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left font-semibold text-brand-700 hover:bg-brand-50">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 ring-1 ring-brand-200">
               <Plus className="h-4 w-4" />
             </span>
             <span className="flex-1">Add stop</span>
-            <span className="text-xs font-medium text-muted">
-              {Number(perStopFee) > 0 ? `+${money(perStopFee)} each` : "Free"} · up to {maxStops}
-            </span>
+            <span className="text-xs font-medium text-muted">Up to {maxStops}</span>
           </button>
         )}
         {maxStops > 0 && activeStops.length >= maxStops && <p className="px-1 text-xs text-muted">That&apos;s the most stops for one booking ({maxStops}).</p>}
@@ -558,16 +501,15 @@ function BookInner() {
 
       <PromoBox
         className="mt-3"
-        applied={live?.promoUsed ?? (promo || "")}
-        saving={live?.promoUsed ? live.discount : null}
-        requested={promo}
+        applied={promo}
+        saving={null}
+        requested=""
         offers={offerCount}
         open={promoOpen}
         setOpen={setPromoOpen}
         input={promoInput}
         setInput={setPromoInput}
-        busy={liveBusy}
-        pending={!live}
+        busy={false}
         onApply={(c) => (setPromo(c.trim().toUpperCase()), setPromoInput(""), setPromoOpen(false))}
         onRemove={() => setPromo("")}
       />
@@ -608,6 +550,9 @@ function BookInner() {
               ))}
             </div>
           </div>
+          <Field label="Weight (kg)" htmlFor="weight">
+            <Input id="weight" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="e.g. 2.5" />
+          </Field>
           <Field label="What are you sending? (optional)" htmlFor="what">
             <Input id="what" value={what} onChange={(e) => setWhat(e.target.value)} placeholder="Documents, food, phone…" />
           </Field>
@@ -619,44 +564,24 @@ function BookInner() {
               <Input id="rp" type="tel" inputMode="tel" value={recPhone} onChange={(e) => setRecPhone(e.target.value)} placeholder="024 000 0000" />
             </Field>
           </div>
-          <p className="text-xs text-muted">The receiver gives the rider a delivery PIN, so your parcel goes to the right person.</p>
+          <p className="text-xs text-muted">The receiver gives the rider a delivery PIN, so your parcel goes to the right person. The price comes from the weight you enter.</p>
         </Card>
       )}
 
       {svc === "waste-bin" && (
         <Card className="mt-4 space-y-4">
-          <p className="text-sm font-semibold">What should we collect?</p>
-          {!config ? (
-            <Skeleton className="h-28" />
-          ) : wasteItems.length ? (
-            <div className="space-y-2" role="radiogroup">
-              {wasteItems.map((w) => (
-                <button key={w.code} type="button" role="radio" aria-checked={priceCode === w.code} onClick={() => setPriceCode(w.code)} className={`flex min-h-14 w-full items-center gap-3 rounded-2xl px-4 text-left ring-1 ${priceCode === w.code ? "bg-emerald-50 ring-2 ring-emerald-500" : "bg-white ring-line"}`}>
-                  <span className="flex-1">
-                    <span className="block font-semibold">{w.label}</span>
-                    <span className="block text-xs text-muted">{w.unit.replace(/_/g, " ")}</span>
-                  </span>
-                  <span className="font-bold">{money(w.price)}</span>
-                </button>
-              ))}
+          <div className="flex items-center justify-between">
+            <span className="font-semibold">Number of bags</span>
+            <div className="flex items-center gap-3">
+              <button type="button" aria-label="Fewer bags" onClick={() => setBags((b) => Math.max(1, b - 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-surface ring-1 ring-line">
+                <Minus className="h-4 w-4" />
+              </button>
+              <span className="w-6 text-center text-lg font-bold tabular-nums" aria-live="polite">{bags}</span>
+              <button type="button" aria-label="More bags" onClick={() => setBags((b) => Math.min(20, b + 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-surface ring-1 ring-line">
+                <Plus className="h-4 w-4" />
+              </button>
             </div>
-          ) : (
-            <Notice tone="gold">Waste prices haven&apos;t been set yet. Please check back soon.</Notice>
-          )}
-          {wasteItem && (wasteItem.kind === "bin" || wasteItem.unit === "per_bin") && (
-            <div className="flex items-center justify-between">
-              <span className="font-semibold">Number of bins</span>
-              <div className="flex items-center gap-3">
-                <button type="button" aria-label="Fewer bins" onClick={() => setBins((b) => Math.max(1, b - 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-surface ring-1 ring-line">
-                  <Minus className="h-4 w-4" />
-                </button>
-                <span className="w-6 text-center text-lg font-bold tabular-nums" aria-live="polite">{bins}</span>
-                <button type="button" aria-label="More bins" onClick={() => setBins((b) => Math.min(20, b + 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-surface ring-1 ring-line">
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          )}
+          </div>
           <a href="/account/recurring" className="flex items-center text-sm font-semibold text-brand-700">
             Want a weekly pickup? Set up a repeat booking <ChevronRight className="h-4 w-4" />
           </a>
@@ -686,28 +611,65 @@ function BookInner() {
       {err && <Notice tone="red" className="mt-3">{err}</Notice>}
 
       <div className="pb-safe fixed inset-x-0 bottom-16 z-[950] border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:bottom-0 lg:left-64">
-        <div className="mx-auto max-w-lg lg:max-w-3xl">
-          {(live || liveBusy || liveErr) && (
-            <div className="mb-2 flex items-center justify-between text-sm" aria-live="polite" data-testid="live-fare">
-              {liveErr ? (
-                <span className="text-red-600">{liveErr}</span>
-              ) : (
-                <>
-                  <span className="text-muted">
-                    {live && live.stopCount > 0 ? `Includes ${live.stopCount} stop${live.stopCount > 1 ? "s" : ""} (+${money(live.stopFee)})` : "Estimated fare"}
-                    {live && Number(live.discount) > 0 ? ` · promo −${money(live.discount)}` : ""}
-                  </span>
-                  <span className={`text-lg font-extrabold text-brand-900 ${liveBusy ? "opacity-50" : ""}`}>{live ? money(live.total) : "…"}</span>
-                </>
-              )}
-            </div>
-          )}
-          <Button size="lg" block onClick={() => void getQuote()} loading={quoting} disabled={!!svcCfg && !svcCfg.bookable} data-testid="see-price">
+        <div className="mx-auto max-w-lg space-y-2 lg:max-w-3xl">
+          <PriceDetails quote={quote} busy={quoteBusy} error={quoteErr} onRetry={() => void refreshQuote("retry")} />
+          <Button size="lg" block onClick={seePrice} loading={quoteBusy} disabled={!!svcCfg && !svcCfg.bookable} data-testid="see-price">
             {t("book.seePrice")}
           </Button>
         </div>
       </div>
     </div>
+  );
+}
+
+function PriceDetails(props: { quote: PriceQuote | null; busy: boolean; error: string | null; onRetry: () => void; held?: string; heldUrgent?: boolean }) {
+  const { quote, busy, error, onRetry, held, heldUrgent } = props;
+  const { t } = useT();
+  if (!quote && error) {
+    return (
+      <div className="space-y-2" data-testid="live-fare">
+        <Notice tone="red">{error}</Notice>
+        <Button size="sm" variant="secondary" onClick={onRetry}>Try again</Button>
+      </div>
+    );
+  }
+  if (!quote) {
+    return busy ? <p className="text-sm text-muted" aria-live="polite" data-testid="live-fare">Getting your price…</p> : null;
+  }
+  const source = routeSourceLabel(quote.breakdown.source);
+  return (
+    <Card className={`space-y-2 ${busy ? "opacity-70" : ""}`} aria-label="Price" data-testid="live-fare">
+      {quoteRows(quote).map((row) => (
+        <div key={row.key} className="flex justify-between text-[15px]">
+          <span className="text-muted">{row.label}</span>
+          <span className="font-semibold">{money(row.amount)}</span>
+        </div>
+      ))}
+      <div className="flex justify-between text-[15px]">
+        <span className="text-muted">Subtotal</span>
+        <span className="font-semibold">{money(quote.breakdown.subtotal)}</span>
+      </div>
+      {quote.breakdown.multipliers_applied.map((m) => (
+        <div key={`${m.name}-${m.value}`} className="flex justify-between text-[15px]">
+          <span className="text-muted">{multiplierLabel(m.name, String(m.value))}</span>
+          <span className="font-semibold">x{m.value}</span>
+        </div>
+      ))}
+      <div className="flex items-end justify-between border-t border-line pt-2">
+        <span className="font-bold">{t("book.total")}</span>
+        <span className="text-2xl font-extrabold text-brand-900" data-testid="quote-total">{money(quote.total)}</span>
+      </div>
+      {quote.breakdown.minimum_applied && <p className="text-xs font-semibold text-brand-800">Minimum fare applied</p>}
+      {source && <p className="text-xs text-muted">Distance from {source}</p>}
+      {held && <p className={`text-xs ${heldUrgent ? "font-semibold text-red-600" : "text-muted"}`}>{held}</p>}
+      {busy && <p className="text-xs text-muted">Updating the price…</p>}
+      {error && (
+        <div className="space-y-2">
+          <Notice tone="red">{error}</Notice>
+          <Button size="sm" variant="secondary" onClick={onRetry}>Try again</Button>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -736,7 +698,7 @@ function PromoBox(props: {
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-bold">Promo {applied}</p>
-          <p className="text-sm text-emerald-700">{saving && Number(saving) > 0 ? `You save ${money(saving)}` : pending ? "Applied when we price your trip" : "Applied"}</p>
+          <p className="text-sm text-emerald-700">{saving && Number(saving) > 0 ? `You save ${money(saving)}` : "We'll pass this code with your booking."}</p>
         </div>
         <Button size="sm" variant="secondary" onClick={onRemove} loading={busy}>
           Remove
