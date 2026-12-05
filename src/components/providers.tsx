@@ -91,9 +91,29 @@ function ConfirmHost({ children }: { children: ReactNode }) {
 }
 
 // ------------------------------------------------------------------ auth
-type AuthState = { me: Me | null; role: Role | null; loading: boolean; refreshMe: () => Promise<void>; signIn: (access: string, refresh: string, role: Role) => void; logout: () => void };
-const AuthCtx = createContext<AuthState>({ me: null, role: null, loading: true, refreshMe: async () => {}, signIn: () => {}, logout: () => {} });
+type AuthState = {
+  me: Me | null;
+  role: Role | null;
+  loading: boolean;
+  refreshMe: () => Promise<void>;
+  signIn: (access: string, refresh: string, role: Role) => void;
+  switchRole: (role: "customer" | "rider", to?: string) => void;
+  logout: () => void;
+};
+const AuthCtx = createContext<AuthState>({ me: null, role: null, loading: true, refreshMe: async () => {}, signIn: () => {}, switchRole: () => {}, logout: () => {} });
 export const useAuth = () => useContext(AuthCtx);
+
+/** Staff stays staff. Otherwise keep the stored mode when that profile exists, then customer, then rider. */
+function resolveActiveRole(m: Me): Role {
+  if (m.is_staff || m.roles?.includes("staff")) return "staff";
+  const stored = tokens.role;
+  if (stored === "customer" && m.customer_profile) return "customer";
+  if (stored === "rider" && m.rider_profile) return "rider";
+  if (m.customer_profile) return "customer";
+  if (m.rider_profile) return "rider";
+  return "user";
+}
+
 function AuthHost({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
@@ -108,8 +128,12 @@ function AuthHost({ children }: { children: ReactNode }) {
     }
     try {
       const m = await api.auth.me();
+      const next = resolveActiveRole(m);
       setMe(m);
-      setRole(m.is_staff ? "staff" : m.rider_profile ? "rider" : m.customer_profile ? "customer" : "user");
+      setRole(next);
+      if ((next === "customer" || next === "rider" || next === "staff") && tokens.access && tokens.role !== next) {
+        tokens.set(tokens.access, tokens.refresh ?? undefined, next);
+      }
     } catch {
       setMe(null);
       setRole(null);
@@ -124,6 +148,17 @@ function AuthHost({ children }: { children: ReactNode }) {
       void refreshMe();
     },
     [refreshMe],
+  );
+  const switchRole = useCallback(
+    (next: "customer" | "rider", to?: string) => {
+      const access = tokens.access;
+      if (!access) return;
+      tokens.set(access, tokens.refresh ?? undefined, next);
+      setRole(next);
+      if (DEMO_MODE) void import("@/lib/demo").then(({ setDemoRole }) => setDemoRole(next));
+      router.push(to ?? (next === "rider" ? "/rider" : "/home"));
+    },
+    [router],
   );
   const logout = useCallback(() => {
     tokens.clear();
@@ -141,7 +176,7 @@ function AuthHost({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshMe();
   }, [refreshMe, router]);
-  const value = useMemo(() => ({ me, role, loading, refreshMe, signIn, logout }), [me, role, loading, refreshMe, signIn, logout]);
+  const value = useMemo(() => ({ me, role, loading, refreshMe, signIn, switchRole, logout }), [me, role, loading, refreshMe, signIn, switchRole, logout]);
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
 
