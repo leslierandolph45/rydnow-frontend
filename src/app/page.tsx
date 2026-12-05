@@ -75,6 +75,11 @@ export default function Welcome() {
             <Link href="/login?as=rider" className="flex h-14 items-center justify-between rounded-2xl bg-brand-700 px-5 text-base font-bold text-white hover:bg-brand-800">
               {t("welcome.rider")} <ArrowRight className="h-5 w-5" />
             </Link>
+            <p className="text-center text-sm text-muted">
+              <Link href="/login?as=both" className="font-semibold text-brand-700">
+                {t("welcome.both")}
+              </Link>
+            </p>
             <Link href="/login" className="flex h-12 items-center justify-center text-[15px] font-semibold text-brand-700">
               {t("welcome.signin")}
             </Link>

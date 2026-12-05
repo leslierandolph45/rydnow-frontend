@@ -1,16 +1,42 @@
 "use client";
 
-import { Bell, FileCheck2, Flame, LifeBuoy, LogOut, Megaphone, RotateCcw, Star, User, Wallet } from "lucide-react";
-import { useAuth, useConfirm, useQuery } from "@/components/providers";
+import { Bell, FileCheck2, Flame, Home, LifeBuoy, LogOut, Megaphone, RotateCcw, Star, User, Wallet } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useAuth, useConfirm, useQuery, useToast } from "@/components/providers";
 import { Badge, Card, Row, TopBar } from "@/components/ui";
-import { api, DEMO_MODE } from "@/lib/api";
+import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
 import { initials, prettyPhone } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 
 export default function RiderAccount() {
-  const { me, logout } = useAuth();
+  const { me, logout, signIn, switchRole } = useAuth();
   const confirm = useConfirm();
+  const toast = useToast();
+  const router = useRouter();
   const { t } = useT();
+  const [becoming, setBecoming] = useState(false);
+
+  async function becomeCustomer() {
+    const r = await confirm({
+      title: "Become a customer?",
+      body: "This adds a customer profile so you can book rides, parcels and waste pickup. Your rider account stays on this number.",
+      confirmLabel: "Become a customer",
+    });
+    if (!r.ok) return;
+    setBecoming(true);
+    try {
+      const res = await api.auth.becomeCustomer();
+      signIn(res.access, res.refresh, "customer");
+      toast("success", "You can book rides on this account now.");
+      router.push("/home");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) toast("error", "Becoming a customer isn't available yet. Please try again shortly.");
+      else toast("error", errorMessage(e));
+    } finally {
+      setBecoming(false);
+    }
+  }
   const s = useQuery(() => api.rider.status(), []);
   const name = me?.rider_profile?.full_name || "";
   return (
@@ -31,7 +57,21 @@ export default function RiderAccount() {
           )}
         </div>
       </Card>
-      <div className="mt-4 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-line">
+      <div className="mt-4 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-gold-200">
+        {me?.customer_profile ? (
+          <Row onClick={() => switchRole("customer")} icon={<Home className="h-5 w-5" />} title={t("account.switchCustomer")} subtitle={t("account.switchCustomerHint")} />
+        ) : (
+          <Row
+            onClick={() => {
+              if (!becoming) void becomeCustomer();
+            }}
+            icon={<Home className="h-5 w-5" />}
+            title={t("account.becomeCustomer")}
+            subtitle={becoming ? "Setting up your customer profile…" : t("account.becomeCustomerHint")}
+          />
+        )}
+      </div>
+      <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-line">
         <Row href="/rider/profile" icon={<User className="h-5 w-5" />} title="Profile" subtitle="Personal, motorbike, licence, emergency contact" />
         <Row href="/rider/onboarding" icon={<FileCheck2 className="h-5 w-5" />} title="Documents and services" subtitle={s.data ? `${s.data.onboarding.percent}% ready` : undefined} />
         <Row href="/rider/wallet" icon={<Wallet className="h-5 w-5" />} title="Wallet and payouts" />

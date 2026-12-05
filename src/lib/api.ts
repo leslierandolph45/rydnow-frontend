@@ -179,23 +179,30 @@ const get = <R>(p: string, q?: Query) => request<R>("GET", p, { query: q });
 const post = <R>(p: string, body: unknown = {}) => request<R>("POST", p, { body });
 const patch = <R>(p: string, body: unknown) => request<R>("PATCH", p, { body });
 const del = (p: string) => request<void>("DELETE", p);
-const upload = <R>(p: string, form: FormData, method = "POST") => request<R>(method, p, { form });
+const upload = <R>(p: string, form: FormData, method = "POST", query?: Query) => request<R>(method, p, { form, query });
+
+/** Which profile a dual-role account is editing. Rider mode asks for the rider row; everything else asks for the customer row. */
+function profileAs(): "customer" | "rider" {
+  return tokens.role === "rider" ? "rider" : "customer";
+}
 
 export const api = {
   config: () => request<T.AppConfig>("GET", "/app/config/", { anon: true }),
   auth: {
     requestOtp: (phone: string, purpose: "login" | "register") => request<{ detail: string }>("POST", "/auth/otp/request/", { body: { phone, purpose }, anon: true }),
     login: (phone: string, code: string) => request<T.AuthResponse>("POST", "/auth/login/", { body: { phone, code }, anon: true }),
-    register: (b: { phone: string; code: string; full_name: string; role: "customer" | "rider"; email?: string }) => request<T.AuthResponse>("POST", "/auth/register/", { body: b, anon: true }),
+    register: (b: { phone: string; code: string; full_name: string; role: "customer" | "rider" | "both"; email?: string }) => request<T.AuthResponse>("POST", "/auth/register/", { body: b, anon: true }),
+    becomeRider: () => request<T.AuthResponse>("POST", "/auth/become-rider/"),
+    becomeCustomer: () => request<T.AuthResponse>("POST", "/auth/become-customer/"),
     me: () => get<T.Me>("/auth/me/"),
   },
   profile: {
-    get: () => get<T.CustomerProfile | T.RiderProfile>("/profile/"),
-    update: (b: Record<string, unknown>) => patch<T.CustomerProfile | T.RiderProfile>("/profile/", b),
+    get: () => get<T.CustomerProfile | T.RiderProfile>("/profile/", { as: profileAs() }),
+    update: (b: Record<string, unknown>) => request<T.CustomerProfile | T.RiderProfile>("PATCH", "/profile/", { body: b, query: { as: profileAs() } }),
     photo: (file: File) => {
       const f = new FormData();
       f.append("profile_photo", file);
-      return upload<T.RiderProfile>("/profile/", f, "PATCH");
+      return upload<T.RiderProfile>("/profile/", f, "PATCH", { as: profileAs() });
     },
   },
   places: {

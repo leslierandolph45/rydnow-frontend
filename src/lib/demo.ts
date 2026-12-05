@@ -10,10 +10,17 @@ const KEY = "rydnow.demo.state.v1";
 const ACCRA = { lat: 5.6037, lng: -0.187 };
 
 export const DEMO_CODE = "123456";
-let roleHint: "customer" | "rider" = "customer";
-export function setDemoRole(r: "customer" | "rider") {
+type DemoRole = "customer" | "rider" | "both";
+type DemoAccounts = { customer: boolean; rider: boolean; riderStatus: "pending" | "verified" | "under_review" | "approved" };
+let roleHint: DemoRole = "customer";
+export function setDemoRole(r: DemoRole) {
   roleHint = r;
   if (typeof window !== "undefined") window.localStorage.setItem("rydnow.demo.role", r);
+}
+function hintedAccounts(): DemoAccounts {
+  if (roleHint === "both") return { customer: true, rider: true, riderStatus: "verified" };
+  if (roleHint === "rider") return { customer: false, rider: true, riderStatus: "verified" };
+  return { customer: true, rider: false, riderStatus: "pending" };
 }
 
 const now = () => Date.now();
@@ -128,6 +135,7 @@ type State = {
   referralApplied: boolean;
   savedPromo?: string;
   offersMade?: number;
+  accounts?: DemoAccounts;
 };
 
 function seedBooking(p: Partial<Bk> & { service_type: T.ServiceKey; status: T.BookingStatus; total: number; min: number }): Bk {
@@ -260,7 +268,10 @@ function load(): State {
   } catch {
     mem = seed();
   }
-  if (typeof window !== "undefined") roleHint = (window.localStorage.getItem("rydnow.demo.role") as "customer" | "rider") || roleHint;
+  if (typeof window !== "undefined") {
+    const stored = window.localStorage.getItem("rydnow.demo.role");
+    if (stored === "customer" || stored === "rider" || stored === "both") roleHint = stored;
+  }
   return mem!;
 }
 function save() {
@@ -476,7 +487,7 @@ function riderStatus(s: State): T.RiderStatus {
   if (!eligible) blockers.push({ code: "deposit_required", message: "Top up your wallet to at least GH₵50.00 to receive jobs.", action: "top_up_wallet" });
   if (!s.riderOnline) blockers.push({ code: "offline", message: "You are offline.", action: "go_online" });
   return {
-    verification_status: "verified",
+    verification_status: s.accounts?.rider && s.accounts.riderStatus !== "verified" && s.accounts.riderStatus !== "approved" ? s.accounts.riderStatus : "verified",
     rejection_reason: "",
     is_online: s.riderOnline,
     online_since: s.onlineAt ? iso(s.onlineAt) : null,
@@ -527,16 +538,63 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
   else if (path === "/auth/otp/request/") out = { detail: "If the number is valid, a code has been sent." };
   else if (path === "/auth/login/" || path === "/auth/register/") {
     if (String(b.code) !== DEMO_CODE) fail(400, "That code is not right. In demo mode use 123456.");
-    const role = path === "/auth/register/" ? (b.role as "customer" | "rider") : roleHint;
-    setDemoRole(role);
-    if (path === "/auth/register/" && b.full_name) {
-      if (role === "customer") s.customerProfile.full_name = String(b.full_name);
-      else s.riderProfile.full_name = String(b.full_name);
+    if (path === "/auth/register/") {
+      const asked = String(b.role || "");
+      if (asked !== "customer" && asked !== "rider" && asked !== "both") fail(400, "Choose customer, rider or both.");
+      const wantsCustomer = asked !== "rider";
+      const wantsRider = asked !== "customer";
+      if (s.accounts) {
+        const hasAll = (!wantsCustomer || s.accounts.customer) && (!wantsRider || s.accounts.rider);
+        if (hasAll) fail(400, "An account with this number already exists. Sign in, then open Account and tap Become a rider if you want to ride.");
+        if (wantsCustomer && !s.accounts.customer) s.accounts.customer = true;
+        if (wantsRider && !s.accounts.rider) {
+          s.accounts.rider = true;
+          s.accounts.riderStatus = "pending";
+        }
+      } else s.accounts = { customer: wantsCustomer, rider: wantsRider, riderStatus: "pending" };
+      if (b.full_name) {
+        const name = String(b.full_name);
+        if (s.accounts.customer) s.customerProfile.full_name = name;
+        if (s.accounts.rider && wantsRider) s.riderProfile.full_name = name;
+      }
+      const open = s.accounts.rider && (asked === "rider" || asked === "both") ? "rider" : "customer";
+      out = authOut(s, open);
+      setDemoRole(open);
+    } else {
+      const open = s.accounts ? (s.accounts.customer ? "customer" : "rider") : roleHint === "rider" ? "rider" : "customer";
+      out = authOut(s, open);
+      setDemoRole(open);
     }
-    out = { access: `demo-access-${role}`, refresh: `demo-refresh-${role}`, role, user: me(s, role) };
-  } else if (path === "/auth/me/") out = me(s, roleHint);
+  } else if (path === "/auth/become-rider/") {
+    const had = s.accounts ? { ...s.accounts } : hintedAccounts();
+    const hadRider = had.rider;
+    if (!hadRider) had.riderStatus = "pending";
+    had.rider = true;
+    s.accounts = had;
+    if (!hadRider && had.customer) {
+      s.riderProfile.full_name = s.customerProfile.full_name;
+      s.riderProfile.phone = s.customerProfile.phone;
+    }
+    out = authOut(s, "rider");
+    setDemoRole("rider");
+  } else if (path === "/auth/become-customer/") {
+    const had = s.accounts ? { ...s.accounts } : hintedAccounts();
+    const hadCustomer = had.customer;
+    had.customer = true;
+    s.accounts = had;
+    if (!hadCustomer) {
+      s.customerProfile.full_name = s.riderProfile.full_name;
+      s.customerProfile.phone = s.riderProfile.phone;
+    }
+    out = authOut(s, "customer");
+    setDemoRole("customer");
+  } else if (path === "/auth/me/") out = me(s);
   else if (path === "/profile/") {
-    const isRider = roleHint === "rider";
+    const a = s.accounts ?? hintedAccounts();
+    const asked = query.as === "rider" || query.as === "customer" ? query.as : roleHint === "rider" ? "rider" : "customer";
+    let isRider = asked === "rider";
+    if (isRider && !a.rider && a.customer) isRider = false;
+    if (!isRider && !a.customer && a.rider) isRider = true;
     if (M === "PATCH") {
       const target = (isRider ? s.riderProfile : s.customerProfile) as Record<string, unknown>;
       for (const [k, v] of Object.entries(b)) if (k !== "profile_photo") target[k] = v;
@@ -841,7 +899,10 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     const svc = String(b.service);
     s.quals[svc] ??= "pending";
     out = { id: svc.length, service: svc, status: s.quals[svc] };
-  } else if (path === "/rider/submit-review/") out = { verification_status: "under_review" };
+  } else if (path === "/rider/submit-review/") {
+    if (s.accounts?.rider) s.accounts.riderStatus = "under_review";
+    out = { verification_status: s.accounts?.riderStatus && s.accounts.riderStatus !== "verified" && s.accounts.riderStatus !== "approved" ? s.accounts.riderStatus : "under_review" };
+  }
   else if (path === "/rider/selfie-check/") {
     if (M === "POST") {
       s.selfieAt = now();
@@ -938,8 +999,35 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
   return out as R;
 }
 
-function me(s: State, role: "customer" | "rider"): T.Me {
-  return role === "rider"
-    ? { id: 7, phone: s.riderProfile.phone, is_staff: false, customer_profile: null, rider_profile: { id: "demo-rider", rider_code: s.riderProfile.rider_code, full_name: s.riderProfile.full_name, phone: s.riderProfile.phone, verification_status: "verified", is_online: s.riderOnline, is_verified: true } }
-    : { id: 3, phone: s.customerProfile.phone, is_staff: false, customer_profile: { full_name: s.customerProfile.full_name, phone: s.customerProfile.phone, email: s.customerProfile.email }, rider_profile: null };
+function authOut(s: State, role: "customer" | "rider"): T.AuthResponse {
+  const user = me(s);
+  return { access: `demo-access-${role}`, refresh: `demo-refresh-${role}`, role, roles: user.roles, user };
+}
+
+function me(s: State): T.Me {
+  const a = s.accounts ?? hintedAccounts();
+  const samePerson = !!(s.accounts && a.customer && a.rider);
+  const phone = a.customer ? s.customerProfile.phone : s.riderProfile.phone;
+  const verified = a.riderStatus === "verified" || a.riderStatus === "approved";
+  const roles: Array<"customer" | "rider"> = [];
+  if (a.customer) roles.push("customer");
+  if (a.rider) roles.push("rider");
+  return {
+    id: a.customer ? 3 : 7,
+    phone,
+    is_staff: false,
+    roles,
+    customer_profile: a.customer ? { full_name: s.customerProfile.full_name, phone: s.customerProfile.phone, email: s.customerProfile.email } : null,
+    rider_profile: a.rider
+      ? {
+          id: "demo-rider",
+          rider_code: s.riderProfile.rider_code,
+          full_name: samePerson ? s.customerProfile.full_name : s.riderProfile.full_name,
+          phone: samePerson ? phone : s.riderProfile.phone,
+          verification_status: verified ? "verified" : a.riderStatus,
+          is_online: s.riderOnline,
+          is_verified: verified,
+        }
+      : null,
+  };
 }
