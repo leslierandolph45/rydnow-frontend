@@ -105,6 +105,7 @@ function BookInner() {
   const activeStops = maxStops > 0 ? stops : NO_STOPS;
 
   const promos = useQuery(() => api.promos.list(), []);
+  const offerCount = promos.data?.results.length ?? 0;
   const savedApplied = useRef(false);
   useEffect(() => {
     const code = promos.data?.saved_code;
