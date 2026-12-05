@@ -8,7 +8,7 @@ import { PlaceField } from "@/components/PlacePicker";
 import { useConfig, useLocation, useQuery, useToast } from "@/components/providers";
 import { Badge, Button, Card, Field, Input, Notice, Segmented, ServiceIcon, Skeleton, Textarea, TopBar } from "@/components/ui";
 import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
-import { dropoffChoiceError, pickupChoiceError, stopChoiceError } from "@/lib/place";
+import { clearedLocationError, dropoffChoiceError, pickupChoiceError, stopChoiceError } from "@/lib/place";
 import { appUrl, money, NETWORK_LABEL, normalisePhone, service } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Point, Quote, QuoteRequest, ServiceKey, StopInput } from "@/lib/types";
@@ -84,13 +84,21 @@ function BookInner() {
   const places = useQuery(() => api.places.list(), [], { enabled: !!savedTo });
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- default pickup from the GPS fix
-    if (!pickup && pos) setPickup({ address: "My current location", lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) });
+    if (!pickup && pos) {
+      const point = { address: "My current location", lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) };
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- default pickup from the GPS fix
+      setPickup(point);
+      setErr((e) => clearedLocationError(e, { kind: "pickup", point }));
+    }
   }, [pos, pickup]);
   useEffect(() => {
     const p = places.data?.find((x) => String(x.id) === savedTo);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- prefill from a saved place link
-    if (p && !dropoff) setDropoff({ address: p.address || p.name, lat: p.lat, lng: p.lng, landmark: p.landmark, ghana_post_gps: p.ghana_post_gps, directions: p.directions });
+    if (p && !dropoff) {
+      const point = { address: p.address || p.name, lat: p.lat, lng: p.lng, landmark: p.landmark, ghana_post_gps: p.ghana_post_gps, directions: p.directions };
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- prefill from a saved place link
+      setDropoff(point);
+      setErr((e) => clearedLocationError(e, { kind: "dropoff", point }));
+    }
   }, [places.data, savedTo, dropoff]);
   useEffect(() => {
     const def = cards.data?.find((c) => c.is_default) ?? cards.data?.[0];
@@ -504,12 +512,12 @@ function BookInner() {
       </div>
 
       <div className="mt-3 space-y-2">
-        <PlaceField kind="pickup" label={svc === "waste-bin" ? "Collect from" : t("book.pickup")} value={pickup} onPick={setPickup} placeholder={t("home.whereFrom")} />
+        <PlaceField kind="pickup" label={svc === "waste-bin" ? "Collect from" : t("book.pickup")} value={pickup} onPick={(p) => { setPickup(p); setErr((e) => clearedLocationError(e, { kind: "pickup", point: p })); }} placeholder={t("home.whereFrom")} />
         {activeStops.map((st, i) => (
           <div key={st.key} className="rounded-2xl bg-surface p-2 ring-1 ring-line" data-testid={`stop-row-${i + 1}`}>
             <div className="flex items-center gap-1.5">
               <div className="min-w-0 flex-1">
-                <PlaceField kind="stop" label={`Stop ${i + 1}`} value={st.point} onPick={(p) => updateStop(st.key, { point: p })} tone="stop" placeholder="Where should the rider stop?" />
+                <PlaceField kind="stop" label={`Stop ${i + 1}`} value={st.point} onPick={(p) => { updateStop(st.key, { point: p }); setErr((e) => clearedLocationError(e, { kind: "stop", point: p, stopIndex: i })); }} tone="stop" placeholder="Where should the rider stop?" />
               </div>
               <div className="flex flex-col">
                 <button type="button" aria-label={`Move stop ${i + 1} up`} disabled={i === 0} onClick={() => moveStop(i, -1)} className="flex h-9 w-10 items-center justify-center rounded-lg text-brand-800 hover:bg-white disabled:opacity-30">
@@ -532,7 +540,7 @@ function BookInner() {
             )}
           </div>
         ))}
-        {svc !== "waste-bin" && <PlaceField kind="dropoff" label={t("book.dropoff")} value={dropoff} onPick={setDropoff} tone="gold" placeholder={t("home.whereTo")} />}
+        {svc !== "waste-bin" && <PlaceField kind="dropoff" label={t("book.dropoff")} value={dropoff} onPick={(p) => { setDropoff(p); setErr((e) => clearedLocationError(e, { kind: "dropoff", point: p })); }} tone="gold" placeholder={t("home.whereTo")} />}
         {maxStops > 0 && activeStops.length < maxStops && (
           <button type="button" onClick={addStop} data-testid="add-stop" className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left font-semibold text-brand-700 hover:bg-brand-50">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 ring-1 ring-brand-200">

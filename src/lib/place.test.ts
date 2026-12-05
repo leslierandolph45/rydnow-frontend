@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { dropoffChoiceError, encodeOsmPlaceId, pickupChoiceError, resolvePickedPlace, unresolvedPointMessage } from "./place.ts";
+import { clearedLocationError, dropoffChoiceError, encodeOsmPlaceId, pickupChoiceError, resolvePickedPlace, unresolvedPointMessage } from "./place.ts";
 
 const OSM_ADDRESS = "Madina, Ankpa Kooko Abbey Street, North Legon";
 
@@ -110,5 +110,22 @@ describe("saved places and empty fields", () => {
   it("asks for a drop-off until one with coordinates is chosen", () => {
     assert.equal(dropoffChoiceError(null), "Choose where you're going.");
     assert.equal(dropoffChoiceError({ address: "Captain Street, East Legon Hills", lat: null, lng: null }), unresolvedPointMessage("dropoff"));
+  });
+});
+
+describe("stale location banner", () => {
+  const pickup = { address: OSM_ADDRESS, lat: 5.681234, lng: -0.163456 };
+  const dropoff = { address: "Captain Street, East Legon Hills", lat: 5.650112, lng: -0.148903 };
+
+  it("clears the pickup banner as soon as a pickup with coordinates is set", () => {
+    assert.equal(clearedLocationError("Choose your pickup point.", { kind: "pickup", point: pickup }), null);
+    assert.equal(clearedLocationError(unresolvedPointMessage("pickup"), { kind: "pickup", point: pickup }), null);
+    assert.equal(clearedLocationError("Choose your pickup point.", { kind: "pickup", point: { address: OSM_ADDRESS, lat: null, lng: null } }), "Choose your pickup point.");
+  });
+
+  it("clears only the point that was just chosen", () => {
+    assert.equal(clearedLocationError("Choose where you're going.", { kind: "dropoff", point: dropoff }), null);
+    assert.equal(clearedLocationError("Choose your pickup point.", { kind: "dropoff", point: dropoff }), "Choose your pickup point.");
+    assert.equal(clearedLocationError("Enter the Mobile Money number to charge.", { kind: "pickup", point: pickup }), "Enter the Mobile Money number to charge.");
   });
 });
