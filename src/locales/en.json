@@ -11,6 +11,7 @@
   "welcome.follow": "Follow us @rydnowgh",
   "welcome.customer": "I need a ride or delivery",
   "welcome.rider": "I want to ride and earn",
+  "welcome.both": "One account can book rides and earn as a rider.",
   "welcome.signin": "I already have an account",
   "login.phone": "Your phone number",
   "login.sendCode": "Send me a code",
@@ -74,5 +75,16 @@
   "common.language": "Language",
   "common.loading": "Loading…",
   "error.generic": "Something went wrong.",
-  "error.offline": "You're offline. Check your data or Wi-Fi."
+  "error.offline": "You're offline. Check your data or Wi-Fi.",
+  "account.becomeRider": "Become a rider",
+  "account.becomeRiderHint": "Earn with okada, parcels and waste pickup",
+  "account.switchRider": "Switch to rider mode",
+  "account.continueRider": "Continue rider application",
+  "account.continueRiderHint": "Continue your rider application",
+  "account.riderAccount": "Rider account",
+  "account.riderReview": "Your application is under review",
+  "account.switchCustomer": "Switch to customer mode",
+  "account.switchCustomerHint": "Book rides, parcels and waste pickup",
+  "account.becomeCustomer": "Become a customer",
+  "account.becomeCustomerHint": "Book rides, parcels and waste pickup on this account"
 }

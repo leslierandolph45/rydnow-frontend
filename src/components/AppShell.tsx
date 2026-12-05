@@ -28,6 +28,26 @@ const RIDER: Item[] = [
   { href: "/rider/account", label: "nav.account", icon: User, match: (p) => p.startsWith("/rider/account") || p.startsWith("/rider/onboarding") || p.startsWith("/rider/profile") || p.startsWith("/rider/announcements") || p.startsWith("/support") || p.startsWith("/settings") },
 ];
 
+function ModeSwitch({ className }: { className?: string }) {
+  const { me, role, switchRole } = useAuth();
+  if (!me?.customer_profile || !me.rider_profile) return null;
+  const approved = me.rider_profile.is_verified || me.rider_profile.verification_status === "approved" || me.rider_profile.verification_status === "verified";
+  const pick = (next: "customer" | "rider") => {
+    if (role === next) return;
+    switchRole(next, next === "rider" && !approved ? "/rider/onboarding" : undefined);
+  };
+  return (
+    <div role="group" aria-label="Account mode" className={clsx("grid grid-cols-2 rounded-full bg-slate-100 p-0.5 text-xs font-semibold", className)}>
+      <button type="button" aria-pressed={role === "customer"} onClick={() => pick("customer")} className={clsx("h-8 rounded-full px-3", role === "customer" ? "bg-white text-brand-800 shadow-sm" : "text-muted")}>
+        Customer
+      </button>
+      <button type="button" aria-pressed={role === "rider"} onClick={() => pick("rider")} className={clsx("h-8 rounded-full px-3", role === "rider" ? "bg-white text-brand-800 shadow-sm" : "text-muted")}>
+        Rider
+      </button>
+    </div>
+  );
+}
+
 function useUnread(enabled: boolean) {
   const q = useQuery(() => api.notifications.list(true), [], { pollMs: 30000, enabled });
   return q.data?.unread_count ?? 0;
@@ -67,6 +87,7 @@ export function AppShell({ need, children }: { need: Role | "any"; children: Rea
           <Logo />
         </Link>
         <p className="mt-1 px-2 text-xs font-semibold uppercase tracking-wider text-muted">{role === "rider" ? "Rider" : "Customer"}</p>
+        <ModeSwitch className="mx-2 mt-3" />
         <nav aria-label="Main" className="mt-8 flex flex-col gap-1">
           {items.map((it) => (
             <Link key={it.href} href={it.href} aria-current={active(it) ? "page" : undefined} className={clsx("flex h-12 items-center gap-3 rounded-2xl px-3 font-semibold transition", active(it) ? "bg-brand-700 text-white" : "text-ink hover:bg-brand-50")}>
@@ -81,6 +102,7 @@ export function AppShell({ need, children }: { need: Role | "any"; children: Rea
         </nav>
       </aside>
       <main id="main" className="mx-auto w-full max-w-lg px-4 pb-28 pt-1 lg:max-w-3xl lg:px-8 lg:pb-10 lg:pt-6">
+        <ModeSwitch className="mb-3 lg:hidden" />
         {children}
       </main>
       {/* mobile bottom nav */}
