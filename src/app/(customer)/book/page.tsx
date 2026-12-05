@@ -8,7 +8,7 @@ import { PlaceField } from "@/components/PlacePicker";
 import { useConfig, useLocation, useQuery, useToast } from "@/components/providers";
 import { Badge, Button, Card, Field, Input, Notice, Segmented, ServiceIcon, Skeleton, Textarea, TopBar } from "@/components/ui";
 import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
-import { pickupChoiceError } from "@/lib/place";
+import { dropoffChoiceError, pickupChoiceError, stopChoiceError } from "@/lib/place";
 import { appUrl, money, NETWORK_LABEL, normalisePhone, service } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Point, Quote, QuoteRequest, ServiceKey, StopInput } from "@/lib/types";
@@ -155,9 +155,14 @@ function BookInner() {
   function validate(): string | null {
     const pickupErr = pickupChoiceError(pickup, svc === "waste-bin");
     if (pickupErr) return pickupErr;
-    if (svc !== "waste-bin" && (!dropoff || dropoff.lat == null)) return "Choose where you're going.";
-    const emptyStop = activeStops.findIndex((x) => !x.point || x.point.lat == null);
-    if (emptyStop >= 0) return `Choose where stop ${emptyStop + 1} is, or remove it.`;
+    if (svc !== "waste-bin") {
+      const dropErr = dropoffChoiceError(dropoff);
+      if (dropErr) return dropErr;
+    }
+    for (let i = 0; i < activeStops.length; i++) {
+      const stopErr = stopChoiceError(activeStops[i]?.point, i);
+      if (stopErr) return stopErr;
+    }
     if (svc === "parcel") {
       const noContact = activeStops.findIndex((x) => !x.contact_name.trim() || !normalisePhone(x.contact_phone));
       if (noContact >= 0) return `Add who receives the parcel at stop ${noContact + 1} (name and Ghana phone number).`;
@@ -504,7 +509,7 @@ function BookInner() {
           <div key={st.key} className="rounded-2xl bg-surface p-2 ring-1 ring-line" data-testid={`stop-row-${i + 1}`}>
             <div className="flex items-center gap-1.5">
               <div className="min-w-0 flex-1">
-                <PlaceField label={`Stop ${i + 1}`} value={st.point} onPick={(p) => updateStop(st.key, { point: p })} tone="stop" placeholder="Where should the rider stop?" />
+                <PlaceField kind="stop" label={`Stop ${i + 1}`} value={st.point} onPick={(p) => updateStop(st.key, { point: p })} tone="stop" placeholder="Where should the rider stop?" />
               </div>
               <div className="flex flex-col">
                 <button type="button" aria-label={`Move stop ${i + 1} up`} disabled={i === 0} onClick={() => moveStop(i, -1)} className="flex h-9 w-10 items-center justify-center rounded-lg text-brand-800 hover:bg-white disabled:opacity-30">
@@ -527,7 +532,7 @@ function BookInner() {
             )}
           </div>
         ))}
-        {svc !== "waste-bin" && <PlaceField label={t("book.dropoff")} value={dropoff} onPick={setDropoff} tone="gold" placeholder={t("home.whereTo")} />}
+        {svc !== "waste-bin" && <PlaceField kind="dropoff" label={t("book.dropoff")} value={dropoff} onPick={setDropoff} tone="gold" placeholder={t("home.whereTo")} />}
         {maxStops > 0 && activeStops.length < maxStops && (
           <button type="button" onClick={addStop} data-testid="add-stop" className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left font-semibold text-brand-700 hover:bg-brand-50">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 ring-1 ring-brand-200">
