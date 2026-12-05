@@ -4,11 +4,13 @@ export type ServiceKey = "okada" | "parcel" | "waste-bin";
 export type PaymentMethod = "cash" | "momo" | "card" | "wallet";
 export type BookingStatus = "draft" | "pending" | "scheduled" | "accepted" | "en-route" | "arrived" | "completed" | "cancelled" | "failed";
 
-export type Tokens = { access: string; refresh: string; role: Role };
+export type AccountRole = "customer" | "rider" | "staff";
+export type Tokens = { access: string; refresh: string; role: Role; roles?: AccountRole[] };
 export type Me = {
   id: number;
   phone: string;
   is_staff: boolean;
+  roles?: AccountRole[];
   customer_profile: { full_name: string; phone: string; email: string } | null;
   rider_profile: { id: string; rider_code: string; full_name: string; phone: string; verification_status: string; is_online: boolean; is_verified: boolean } | null;
 };
