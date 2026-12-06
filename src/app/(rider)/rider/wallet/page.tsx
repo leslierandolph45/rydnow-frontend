@@ -23,7 +23,7 @@ function depositNote(s: RiderWalletSummary, step?: OnboardingStep) {
   if (step && isStepDone(step)) return null;
   const reason = step?.reason || (Number(s.deposit_shortfall) > 0 ? `Add ${money(s.deposit_shortfall)} to reach the ${money(s.required_deposit)} job deposit.` : !s.job_eligible ? "Top up your wallet before you can receive trips." : "");
   if (!reason) return null;
-  return <Notice tone="gold" className="mt-3">{reason} It stays in your wallet — it is not a fee. You can't go online while this step is unfinished.</Notice>;
+  return <Notice tone="gold" className="mt-3">{reason} It stays in your wallet — it is not a fee. Cash jobs need at least this amount or the job's commission, whichever is higher.</Notice>;
 }
 
 function WalletInner() {
@@ -232,7 +232,7 @@ function WalletInner() {
 
       <Sheet open={sheet === "deposit"} onClose={() => setSheet(null)} title="Top up to receive trips" footer={<Button block size="lg" variant="gold" loading={busy} onClick={() => void deposit()}>Top up {money(amount)}</Button>}>
         <div className="space-y-3 pb-2">
-          <Notice tone="gold">You need at least {money(s?.required_deposit || onboard.data?.steps.find((st) => st.key === "deposit")?.required_amount || "50")} in this wallet before you can go online and receive trips. The money stays yours.</Notice>
+          <Notice tone="gold">Cash jobs need at least {money(s?.required_deposit || onboard.data?.steps.find((st) => st.key === "deposit")?.required_amount || "50")} or that job's commission, whichever is higher. The money stays yours.</Notice>
           <Field label="Amount (GH₵)" htmlFor="da">
             <Input id="da" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
           </Field>

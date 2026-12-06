@@ -291,7 +291,7 @@ export default function RiderHome() {
               </li>
             ))}
           </ul>
-          {s && !s.wallet.eligible && <p className="text-xs text-muted" data-testid="wallet-low">Your wallet is {money(s.wallet.balance)}. You need at least {money(s.wallet.required_deposit || config?.rider.min_job_deposit)} in it to receive jobs, and the Rydnow fee from cash trips is taken from it. Top up to get jobs again. It stays yours.</p>}
+          {s && !s.wallet.eligible && <p className="text-xs text-muted" data-testid="wallet-low">Your wallet is {money(s.wallet.balance)}. Cash jobs need at least {money(s.wallet.required_deposit || config?.rider.min_job_deposit)} or that job's commission, whichever is higher. Top up to take them. The money stays yours.</p>}
         </Card>
       )}
 
