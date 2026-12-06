@@ -307,6 +307,49 @@ export type RiderProfile = {
   profile_completion: number;
 };
 
+export type StepStatus = "not_started" | "pending" | "approved" | "rejected";
+export type OnboardingStep = {
+  key: string;
+  title: string;
+  status: StepStatus | string;
+  done: boolean;
+  reason: string;
+  action: string;
+  missing_fields?: string[];
+  verification_status?: string;
+  required_amount?: string;
+  issues?: string[];
+};
+export type OnboardingDocument = {
+  document_type: string;
+  label: string;
+  status: string;
+  reason: string;
+  needs_expiry: boolean;
+  expiry_date: string | null;
+  document_id: number | null;
+  notes?: string;
+  uploaded_at?: string | null;
+};
+export type OnboardingService = {
+  service: string;
+  name: string;
+  status: string;
+  qualification_status: string;
+  reason: string;
+  qualification_id: number | null;
+  documents: OnboardingDocument[];
+};
+export type OnboardingBlocker = { code: string; message: string; action?: string };
+export type Onboarding = {
+  steps: OnboardingStep[];
+  services: OnboardingService[];
+  blockers: OnboardingBlocker[];
+  completed: number;
+  total: number;
+  percent: number;
+  next_step: (OnboardingStep & { key: string }) | null;
+};
 export type Blocker = { code: string; message: string; action: string };
 export type RiderStatus = {
   verification_status: string;
@@ -317,16 +360,30 @@ export type RiderStatus = {
   readiness: { can_go_online: boolean; ready: boolean; blockers: Blocker[]; warnings: Blocker[] };
   selfie_required: boolean;
   wallet: { balance: string; eligible: boolean; issues: string[]; required_deposit: string };
-  onboarding: { steps: { key: string; title: string; done: boolean; action: string }[]; completed: number; total: number; percent: number; next_step: { key: string; title: string; action: string } | null };
+  onboarding: Onboarding;
   stats: { rating_average: number; rating_count: number; completed_trips: number; acceptance_rate: number | null };
   tier: { code: string; label: string };
   platform_fee_pct?: string;
 };
+export type ServiceQualification = { id: number; status: string; notes: string; rejected_reason?: string };
 export type Requirements = {
-  services: { service: string; name: string; qualification: { id: number; status: string; notes: string } | null; documents: { document_type: string; label: string; needs_expiry: boolean; status: string; notes: string; expiry_date: string | null; uploaded_at: string | null }[] }[];
+  services: { service: string; name: string; qualification: ServiceQualification | null; documents: OnboardingDocument[] }[];
   document_types: { key: string; label: string }[];
 };
-export type RiderDoc = { id: number; document_type: string; file: string; document_number: string; expiry_date: string | null; status: string; notes: string; uploaded_at: string };
+export type RiderDoc = { id: number; document_type: string; file: string; document_number: string; expiry_date: string | null; status: string; notes: string; uploaded_at: string; reviewed_at?: string | null; reviewed_by?: { id: number; name: string } | null };
+export type Qualification = {
+  id: number;
+  service: string;
+  status: string;
+  notes: string;
+  rejected_reason: string;
+  reviewed_at: string | null;
+  reviewed_by: { id: number; name: string } | null;
+  approved_at: string | null;
+  approved_by: { id: number; name: string } | null;
+  submitted_at: string | null;
+  created_at: string;
+};
 export type Offer = {
   id: number;
   booking_id: string;

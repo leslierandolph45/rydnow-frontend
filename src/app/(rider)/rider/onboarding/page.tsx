@@ -1,217 +1,407 @@
 "use client";
 
-import { Camera, Check, ChevronRight, Circle, FileUp, ShieldCheck } from "lucide-react";
+import { Camera, Check, ChevronRight, FileUp, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useRef, useState } from "react";
 import { useAction, useQuery, useToast } from "@/components/providers";
 import { Badge, Button, Card, ErrorState, Field, Input, Notice, Section, Sheet, ServiceIcon, Skeleton, TopBar } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
+import { prepareDocumentFile } from "@/lib/documents";
 import { dateOnly } from "@/lib/format";
+import { documentsReadyForReview, isStepDone, serviceTripReason } from "@/lib/rider-onboarding";
 import { ACTION_HREF } from "@/lib/rider";
+import type { Onboarding, OnboardingDocument, OnboardingService, OnboardingStep } from "@/lib/types";
 
-const DOC_TONE: Record<string, "green" | "gold" | "red" | "grey" | "blue"> = { approved: "green", verified: "green", pending: "gold", uploaded: "gold", under_review: "blue", rejected: "red", expired: "red", missing: "grey", expiring: "gold" };
+const TONE: Record<string, "green" | "gold" | "red" | "grey" | "blue"> = {
+  approved: "green",
+  verified: "green",
+  pending: "gold",
+  under_review: "blue",
+  rejected: "red",
+  expired: "red",
+  suspended: "red",
+  not_started: "grey",
+  not_applied: "grey",
+  missing: "grey",
+};
+
 const VERIFY: Record<string, { label: string; tone: "green" | "gold" | "red" | "blue" | "grey"; body: string }> = {
-  pending: { label: "Getting started", tone: "grey", body: "Finish the steps below, then send your details for review." },
+  pending: { label: "Getting started", tone: "grey", body: "Finish your documents, then submit them for review." },
   documents_pending: { label: "Documents needed", tone: "gold", body: "Upload the documents for the services you want to ride." },
   under_review: { label: "Under review", tone: "blue", body: "Our team is checking your details. This usually takes 1–2 working days." },
-  approved: { label: "Approved", tone: "green", body: "You're verified. Go online to start earning." },
-  verified: { label: "Approved", tone: "green", body: "You're verified. Go online to start earning." },
-  rejected: { label: "Changes needed", tone: "red", body: "Please fix the items below and send again." },
+  approved: { label: "Approved", tone: "green", body: "You're verified. You still need a service approval before you can receive those trips." },
+  verified: { label: "Approved", tone: "green", body: "You're verified. You can receive trips for each service that is approved." },
+  rejected: { label: "Changes needed", tone: "red", body: "Fix the items below and submit for review again." },
   suspended: { label: "Suspended", tone: "red", body: "Your account is paused. Please contact support." },
 };
 
+function stepStatus(st: OnboardingStep): string {
+  return st.status || (st.done ? "approved" : "not_started");
+}
+
+function labelFor(status: string): string {
+  if (status === "approved" || status === "verified") return "Approved";
+  if (status === "pending") return "Pending";
+  if (status === "under_review") return "Under review";
+  if (status === "rejected") return "Rejected";
+  if (status === "expired") return "Expired";
+  if (status === "suspended") return "Suspended";
+  if (status === "not_applied") return "Not applied";
+  if (status === "not_started" || status === "missing") return "Not started";
+  return status.replace(/_/g, " ");
+}
+
+function canReplace(status: string) {
+  return status === "not_started" || status === "missing" || status === "rejected" || status === "expired";
+}
+
 export default function Onboarding() {
+  return (
+    <Suspense fallback={<Skeleton className="h-40 rounded-3xl" />}>
+      <OnboardingInner />
+    </Suspense>
+  );
+}
+
+function OnboardingInner() {
+  const params = useSearchParams();
+  const step = params.get("step");
+  const serviceFilter = params.get("service");
+  const onboard = useQuery(() => api.rider.onboarding(), []);
   const status = useQuery(() => api.rider.status(), []);
-  const req = useQuery(() => api.rider.requirements(), []);
-  const { busy, run } = useAction();
-  const toast = useToast();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const selfieRef = useRef<HTMLInputElement>(null);
-  const [pending, setPending] = useState<{ type: string; label: string; needsExpiry: boolean } | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [expiry, setExpiry] = useState("");
-  const [docNo, setDocNo] = useState("");
-  const [uploading, setUploading] = useState(false);
-
-  const s = status.data;
-  const v = VERIFY[s?.verification_status ?? "pending"] ?? { label: s?.verification_status ?? "", tone: "grey" as const, body: "" };
-  const allDocsIn = req.data?.services.some((svc) => svc.qualification && svc.documents.every((d) => d.status !== "missing"));
-
-  function startUpload(type: string, label: string, needsExpiry: boolean) {
-    setPending({ type, label, needsExpiry });
-    setFile(null);
-    setExpiry("");
-    setDocNo("");
-    fileRef.current?.click();
-  }
-  async function upload() {
-    if (!pending || !file) return;
-    if (pending.needsExpiry && !expiry) return toast("error", "Add the expiry date shown on the document.");
-    setUploading(true);
-    try {
-      await api.rider.uploadDocument({ document_type: pending.type, file, expiry_date: expiry || undefined, document_number: docNo || undefined });
-      toast("success", `${pending.label} uploaded`);
-      setPending(null);
-      req.reload();
-      status.reload();
-    } catch (e) {
-      toast("error", errorMessage(e));
-    } finally {
-      setUploading(false);
-    }
-  }
-  async function selfie(f: File) {
-    const r = await run("selfie", () => api.rider.uploadSelfie(f), "Selfie uploaded");
-    if (r) status.reload();
-  }
+  const raw = onboard.data ?? status.data?.onboarding ?? null;
+  const ob = raw ? { ...raw, services: raw.services ?? [], blockers: raw.blockers ?? [], steps: raw.steps ?? [] } : null;
+  const loading = onboard.loading && status.loading && !ob;
+  const error = !ob ? onboard.error || status.error : "";
 
   return (
     <div>
-      <TopBar title="Get ready to ride" back="/rider" />
-      {status.loading ? (
+      <TopBar title={stepTitle(step)} back={step ? "/rider/onboarding" : "/rider"} />
+      {loading ? (
         <Skeleton className="h-40 rounded-3xl" />
-      ) : status.error || !s ? (
-        <ErrorState message={status.error || ""} onRetry={status.reload} />
+      ) : error || !ob ? (
+        <ErrorState message={error || "We couldn't load your checklist."} onRetry={() => { onboard.reload(); status.reload(); }} />
+      ) : step === "documents" ? (
+        <DocumentsScreen ob={ob} serviceFilter={serviceFilter} onChanged={() => { onboard.reload(); status.reload(); }} />
+      ) : step === "verified" ? (
+        <VerifiedScreen ob={ob} verification={status.data?.verification_status} rejection={status.data?.rejection_reason} onChanged={() => { onboard.reload(); status.reload(); }} />
+      ) : step === "service" ? (
+        <ServiceScreen ob={ob} onChanged={() => { onboard.reload(); status.reload(); }} />
       ) : (
-        <>
-          <Card>
-            <div className="flex items-center gap-3">
-              <ShieldCheck className="h-9 w-9 text-brand-700" />
-              <div className="flex-1">
-                <p className="text-xs font-semibold uppercase text-muted">Account status</p>
-                <p className="text-lg font-extrabold" data-testid="verification-status">{v.label}</p>
-              </div>
-              <Badge tone={v.tone}>{s.onboarding.percent}%</Badge>
-            </div>
-            <p className="mt-2 text-sm text-muted">{v.body}</p>
-            {s.rejection_reason && <Notice tone="red" className="mt-3">{s.rejection_reason}</Notice>}
-            <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-valuenow={s.onboarding.percent} aria-valuemin={0} aria-valuemax={100}>
-              <div className="h-full rounded-full bg-gradient-to-r from-brand-600 to-gold-400" style={{ width: `${s.onboarding.percent}%` }} />
-            </div>
-          </Card>
-
-          <Section title="Your checklist" className="mt-5">
-            <ol className="divide-y divide-line rounded-2xl bg-white ring-1 ring-line">
-              {s.onboarding.steps.map((st, i) => {
-                const href = ACTION_HREF[st.action];
-                const inner = (
-                  <>
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${st.done ? "bg-emerald-600 text-white" : "bg-surface text-muted ring-1 ring-line"}`}>{st.done ? <Check className="h-4 w-4" /> : <span className="text-sm font-bold">{i + 1}</span>}</span>
-                    <span className={`flex-1 font-semibold ${st.done ? "text-muted line-through decoration-1" : ""}`}>{st.title}</span>
-                    {!st.done && href && <ChevronRight className="h-5 w-5 text-muted" />}
-                  </>
-                );
-                return (
-                  <li key={st.key}>
-                    {!st.done && href && href !== "/rider/onboarding" ? (
-                      <Link href={href} className="flex min-h-14 items-center gap-3 px-4">
-                        {inner}
-                      </Link>
-                    ) : (
-                      <div className="flex min-h-14 items-center gap-3 px-4">{inner}</div>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          </Section>
-        </>
+        <Checklist ob={ob} verification={status.data?.verification_status} rejection={status.data?.rejection_reason} onChanged={() => { onboard.reload(); status.reload(); }} />
       )}
+    </div>
+  );
+}
 
-      <Section title="Services and documents" className="mt-6">
-        {req.loading ? (
-          <Skeleton className="h-48" />
-        ) : req.error || !req.data ? (
-          <ErrorState message={req.error || ""} onRetry={req.reload} />
-        ) : (
-          <div className="space-y-3">
-            {req.data.services.map((svc) => (
-              <Card key={svc.service}>
-                <div className="flex items-center gap-3">
-                  <ServiceIcon value={svc.service} size={42} />
-                  <div className="flex-1">
-                    <p className="font-bold">{svc.name}</p>
-                    <p className="text-xs text-muted">{svc.qualification ? `Application: ${svc.qualification.status.replace(/_/g, " ")}` : "Not applied yet"}</p>
-                  </div>
-                  {svc.qualification ? (
-                    <Badge tone={DOC_TONE[svc.qualification.status] ?? "grey"}>{svc.qualification.status.replace(/_/g, " ")}</Badge>
-                  ) : (
-                    <Button size="sm" onClick={() => void run(`apply${svc.service}`, () => api.rider.applyService(svc.service), `Applied for ${svc.name}`).then((r) => r && req.reload())} loading={busy === `apply${svc.service}`}>
-                      Apply
-                    </Button>
-                  )}
-                </div>
-                {svc.qualification?.notes && <p className="mt-2 text-sm text-red-600">{svc.qualification.notes}</p>}
-                <ul className="mt-3 space-y-2">
-                  {svc.documents.map((d) => (
-                    <li key={d.document_type} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
-                      {d.status === "missing" ? <Circle className="h-5 w-5 text-muted" /> : <Check className={`h-5 w-5 ${d.status === "rejected" ? "text-red-600" : "text-emerald-600"}`} />}
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold">{d.label}</p>
-                        <p className="text-xs text-muted">
-                          {d.status === "missing" ? "Not uploaded" : d.status.replace(/_/g, " ")}
-                          {d.expiry_date ? ` · expires ${dateOnly(d.expiry_date)}` : ""}
-                        </p>
-                        {d.notes && <p className="text-xs text-red-600">{d.notes}</p>}
-                      </div>
-                      <Button size="sm" variant={d.status === "missing" || d.status === "rejected" || d.status === "expired" ? "primary" : "secondary"} onClick={() => startUpload(d.document_type, d.label, d.needs_expiry)}>
-                        <FileUp className="h-4 w-4" /> {d.status === "missing" ? "Upload" : "Replace"}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
-            ))}
-          </div>
-        )}
-      </Section>
+function stepTitle(step: string | null) {
+  if (step === "documents") return "Upload your documents";
+  if (step === "verified") return "Get verified";
+  if (step === "service") return "Get approved for a service";
+  return "Get ready to ride";
+}
 
-      <Section title="Selfie" className="mt-6">
-        <Card className="flex items-center gap-3">
-          <Camera className="h-8 w-8 text-gold-600" />
+function Checklist({ ob, verification, rejection, onChanged }: { ob: Onboarding; verification?: string; rejection?: string; onChanged: () => void }) {
+  const vKey = verification || ob.steps.find((s) => s.key === "verified")?.verification_status || "pending";
+  const v = VERIFY[vKey] ?? { label: vKey, tone: "grey" as const, body: "" };
+  const percent = Number.isFinite(ob.percent) ? ob.percent : Math.round((ob.steps.filter(isStepDone).length / Math.max(1, ob.steps.length)) * 100);
+  const showSubmit = !["under_review", "verified", "approved"].includes(vKey);
+  return (
+    <>
+      <Card>
+        <div className="flex items-center gap-3">
+          <ShieldCheck className="h-9 w-9 text-brand-700" />
           <div className="flex-1">
-            <p className="font-semibold">Clear photo of your face</p>
-            <p className="text-xs text-muted">Good light, no helmet or sunglasses. We match it with your Ghana Card.</p>
+            <p className="text-xs font-semibold uppercase text-muted">Account status</p>
+            <p className="text-lg font-extrabold" data-testid="verification-status">{v.label}</p>
           </div>
-          <Button size="sm" variant="gold" onClick={() => selfieRef.current?.click()} loading={busy === "selfie"}>
-            Take selfie
-          </Button>
-          <input ref={selfieRef} type="file" accept="image/*" capture="user" className="hidden" onChange={(e) => e.target.files?.[0] && void selfie(e.target.files[0])} />
-        </Card>
+          <Badge tone={v.tone}>{percent}%</Badge>
+        </div>
+        <p className="mt-2 text-sm text-muted">{v.body}</p>
+        {(rejection || ob.steps.find((s) => s.key === "verified")?.reason) && vKey === "rejected" && (
+          <Notice tone="red" className="mt-3">{rejection || ob.steps.find((s) => s.key === "verified")?.reason}</Notice>
+        )}
+        <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full rounded-full bg-gradient-to-r from-brand-600 to-gold-400" style={{ width: `${percent}%` }} />
+        </div>
+        <p className="mt-2 text-xs text-muted">{ob.completed} of {ob.total} steps approved</p>
+      </Card>
+
+      <Section title="Your checklist" className="mt-5">
+        <ol className="divide-y divide-line rounded-2xl bg-white ring-1 ring-line">
+          {ob.steps.map((st, i) => {
+            const href = ACTION_HREF[st.action] || "/rider/onboarding";
+            const done = isStepDone(st);
+            const status = stepStatus(st);
+            return (
+              <li key={st.key}>
+                <Link href={href} className="flex min-h-14 items-center gap-3 px-4 py-2">
+                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${done ? "bg-emerald-600 text-white" : "bg-surface text-muted ring-1 ring-line"}`}>{done ? <Check className="h-4 w-4" /> : <span className="text-sm font-bold">{i + 1}</span>}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block font-semibold ${done ? "text-muted" : ""}`}>{st.title}</span>
+                    {!done && <span className={`block text-xs ${status === "rejected" ? "text-red-700" : "text-muted"}`}>{st.reason || labelFor(status)}</span>}
+                  </span>
+                  <Badge tone={TONE[status] ?? "grey"}>{labelFor(status)}</Badge>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-muted" />
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
       </Section>
 
-      {s && !["approved", "verified", "under_review"].includes(s.verification_status) && (
-        <Button block size="lg" variant="gold" className="mt-6" disabled={!allDocsIn} loading={busy === "submit"} onClick={() => void run("submit", () => api.rider.submitReview(), "Sent for review. We'll notify you.").then((r) => r && status.reload())}>
-          Send for review
-        </Button>
-      )}
-      {s && !allDocsIn && !["approved", "verified"].includes(s.verification_status) && <p className="mt-2 text-center text-xs text-muted">Apply for a service and upload its documents to send for review.</p>}
+      {showSubmit && <SubmitReview ob={ob} onChanged={onChanged} />}
+    </>
+  );
+}
 
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/*,application/pdf"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (f) setFile(f);
-          else setPending(null);
-        }}
-      />
-      <Sheet open={!!pending && !!file} onClose={() => setPending(null)} title={`Upload ${pending?.label ?? ""}`} footer={<Button block size="lg" loading={uploading} onClick={() => void upload()}>Upload</Button>}>
+function SubmitReview({ ob, onChanged }: { ob: Onboarding; onChanged: () => void }) {
+  const { busy, run } = useAction();
+  const applied = ob.services.filter((s) => s.qualification_status !== "not_applied").map((s) => ({ service: s.service, status: s.qualification_status }));
+  const ready = documentsReadyForReview(ob.services, applied);
+  return (
+    <div className="mt-6">
+      <Button
+        block
+        size="lg"
+        variant="gold"
+        disabled={!ready}
+        loading={busy === "submit"}
+        onClick={() => void run("submit", () => api.rider.submitReview(), "Submitted for review. We'll notify you.").then((r) => r && onChanged())}
+      >
+        Submit for review
+      </Button>
+      {!ready && <p className="mt-2 text-center text-xs text-muted">Upload every required document before you submit. Rejected documents need a new photo or file.</p>}
+    </div>
+  );
+}
+
+function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; serviceFilter: string | null; onChanged: () => void }) {
+  const toast = useToast();
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<OnboardingDocument | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [expiry, setExpiry] = useState("");
+  const [docNo, setDocNo] = useState("");
+  const [progress, setProgress] = useState<number | null>(null);
+
+  const services = serviceFilter ? ob.services.filter((s) => s.service === serviceFilter) : ob.services;
+  const applied = ob.services.some((s) => s.qualification_status !== "not_applied");
+
+  function openDoc(doc: OnboardingDocument) {
+    if (doc.status === "pending") return;
+    setPending(doc);
+    setFile(null);
+    setExpiry(doc.expiry_date?.slice(0, 10) || "");
+    setDocNo("");
+    setProgress(null);
+  }
+
+  async function take(picked: File | undefined) {
+    if (!picked) return;
+    try {
+      const ready = await prepareDocumentFile(picked);
+      setFile(ready);
+    } catch (e) {
+      setFile(null);
+      toast("error", e instanceof Error ? e.message : "Could not use that file.");
+    }
+  }
+
+  async function upload() {
+    if (!pending || !file || progress != null) return;
+    if (pending.needs_expiry && !expiry) return toast("error", "Add the expiry date shown on the document.");
+    setProgress(0);
+    try {
+      await api.rider.uploadDocument(
+        { document_type: pending.document_type, file, expiry_date: expiry || undefined, document_number: docNo || undefined },
+        (pct) => setProgress(pct),
+      );
+      toast("success", `${pending.label} uploaded. It's pending review.`);
+      setPending(null);
+      setFile(null);
+      onChanged();
+    } catch (e) {
+      toast("error", errorMessage(e));
+      setProgress(null);
+    }
+  }
+
+  return (
+    <>
+      <p className="text-sm text-muted">JPG, PNG, or PDF, up to 5 MB. Large photos are reduced on your phone before they upload. A rejected document can be uploaded again.</p>
+      {!applied && <Notice className="mt-3">You haven't applied for a service yet. These are the documents we need to review your account. You can also choose a service first.</Notice>}
+      <div className="mt-4 space-y-3">
+        {services.map((svc) => (
+          <Card key={svc.service}>
+            <div className="flex items-center gap-3">
+              <ServiceIcon value={svc.service} size={42} />
+              <div className="flex-1">
+                <p className="font-bold">{svc.name}</p>
+                <p className="text-xs text-muted">{labelFor(svc.qualification_status)}{svc.reason ? ` · ${svc.reason}` : ""}</p>
+              </div>
+              <Badge tone={TONE[svc.status] ?? "grey"}>{labelFor(svc.qualification_status)}</Badge>
+            </div>
+            <ul className="mt-3 space-y-2">
+              {svc.documents.map((d) => (
+                <DocumentRow key={`${svc.service}-${d.document_type}`} doc={d} onUpload={() => openDoc(d)} />
+              ))}
+            </ul>
+          </Card>
+        ))}
+      </div>
+      <SubmitReview ob={ob} onChanged={onChanged} />
+
+      <input ref={cameraRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void take(f); }} />
+      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.pdf,.webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void take(f); }} />
+      <Sheet
+        open={!!pending}
+        onClose={() => progress == null && setPending(null)}
+        title={pending ? (canReplace(pending.status) && pending.status !== "not_started" && pending.status !== "missing" ? `Upload ${pending.label} again` : `Upload ${pending.label}`) : "Upload"}
+        footer={<Button block size="lg" loading={progress != null} disabled={!file} onClick={() => void upload()}>Upload</Button>}
+      >
         <div className="space-y-3 pb-2">
-          <Notice>{file?.name}</Notice>
+          {pending?.reason && <Notice tone="red">{pending.reason}</Notice>}
+          <div className="grid grid-cols-2 gap-2">
+            <Button type="button" variant="secondary" onClick={() => {
+              const input = cameraRef.current;
+              if (!input) return;
+              input.setAttribute("capture", pending?.document_type === "selfie" ? "user" : "environment");
+              input.click();
+            }} disabled={progress != null}>
+              <Camera className="h-4 w-4" /> Camera
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => fileRef.current?.click()} disabled={progress != null}>
+              <FileUp className="h-4 w-4" /> Choose file
+            </Button>
+          </div>
+          {file && <Notice>{file.name} · {Math.max(1, Math.round(file.size / 1024))} KB</Notice>}
+          {progress != null && (
+            <div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full rounded-full bg-brand-600" style={{ width: `${progress}%` }} />
+              </div>
+              <p className="mt-1 text-xs text-muted">Uploading… {progress}%</p>
+            </div>
+          )}
           <Field label="Document number (optional)" htmlFor="dn">
             <Input id="dn" value={docNo} onChange={(e) => setDocNo(e.target.value)} />
           </Field>
-          {pending?.needsExpiry && (
+          {pending?.needs_expiry && (
             <Field label="Expiry date" htmlFor="ex">
               <Input id="ex" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
             </Field>
           )}
         </div>
       </Sheet>
-    </div>
+    </>
+  );
+}
+
+function DocumentRow({ doc, onUpload }: { doc: OnboardingDocument; onUpload: () => void }) {
+  const status = doc.status || "not_started";
+  const reason = doc.reason || doc.notes || "";
+  return (
+    <li className="flex items-center gap-3 rounded-2xl bg-surface p-3">
+      {status === "approved" ? <Check className="h-5 w-5 shrink-0 text-emerald-600" /> : <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${status === "rejected" || status === "expired" ? "bg-red-500" : status === "pending" ? "bg-gold-500" : "bg-slate-300"}`} />}
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">{doc.label}</p>
+        <p className="text-xs text-muted">
+          {labelFor(status)}
+          {doc.expiry_date ? ` · expires ${dateOnly(doc.expiry_date)}` : ""}
+        </p>
+        {reason && status === "rejected" && <p className="text-xs text-red-700">{reason}</p>}
+      </div>
+      {status === "pending" ? (
+        <Badge tone="gold">Pending</Badge>
+      ) : (
+        <Button size="sm" variant={canReplace(status) ? "primary" : "secondary"} onClick={onUpload}>
+          {status === "rejected" || status === "expired" ? "Upload again" : status === "approved" ? "Replace" : "Upload"}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+function VerifiedScreen({ ob, verification, rejection, onChanged }: { ob: Onboarding; verification?: string; rejection?: string; onChanged: () => void }) {
+  const step = ob.steps.find((s) => s.key === "verified");
+  const vKey = verification || step?.verification_status || "pending";
+  const v = VERIFY[vKey] ?? { label: vKey, tone: "grey" as const, body: step?.reason || "" };
+  const showSubmit = !["under_review", "verified", "approved"].includes(vKey);
+  return (
+    <>
+      <Card>
+        <div className="flex items-center gap-3">
+          <ShieldCheck className="h-9 w-9 text-brand-700" />
+          <div>
+            <p className="text-xs font-semibold uppercase text-muted">Verification</p>
+            <p className="text-lg font-extrabold" data-testid="verification-status">{v.label}</p>
+          </div>
+          <Badge tone={v.tone} className="ml-auto">{labelFor(stepStatus(step ?? { key: "verified", title: "", status: "not_started", done: false, reason: "", action: "" }))}</Badge>
+        </div>
+        <p className="mt-2 text-sm text-muted">{step?.reason || v.body}</p>
+        {rejection && <Notice tone="red" className="mt-3">{rejection}</Notice>}
+      </Card>
+      <Section title="What happens next" className="mt-5">
+        <Card className="space-y-2 text-sm text-muted">
+          <p>Submit for review once every required document is uploaded. Our team approves your account, then approves each service on its own.</p>
+          <p>You can't go online until the account is verified and at least one service is approved.</p>
+        </Card>
+      </Section>
+      {vKey === "under_review" && <Notice tone="blue" className="mt-4">Submitted for review. We'll notify you when it's decided.</Notice>}
+      {showSubmit && <SubmitReview ob={ob} onChanged={onChanged} />}
+    </>
+  );
+}
+
+function ServiceScreen({ ob, onChanged }: { ob: Onboarding; onChanged: () => void }) {
+  const { busy, run } = useAction();
+  const anyApproved = ob.services.some((s) => s.qualification_status === "approved");
+  return (
+    <>
+      {!anyApproved && <Notice tone="gold">You can't go online or receive trips until at least one service is approved.</Notice>}
+      <div className={`space-y-3 ${anyApproved ? "" : "mt-3"}`}>
+        {ob.services.map((svc) => (
+          <ServiceCard key={svc.service} svc={svc} busy={busy} run={run} onChanged={onChanged} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function ServiceCard({ svc, busy, run, onChanged }: { svc: OnboardingService; busy: string | null; run: ReturnType<typeof useAction>["run"]; onChanged: () => void }) {
+  const reason = serviceTripReason(svc);
+  const rejected = svc.qualification_status === "rejected" || svc.qualification_status === "expired" || svc.qualification_status === "suspended";
+  return (
+    <Card>
+      <div className="flex items-center gap-3">
+        <ServiceIcon value={svc.service} size={42} />
+        <div className="flex-1">
+          <p className="font-bold">{svc.name}</p>
+          <p className="text-xs text-muted">{labelFor(svc.qualification_status)}</p>
+        </div>
+        <Badge tone={TONE[svc.qualification_status] ?? TONE[svc.status] ?? "grey"}>{labelFor(svc.qualification_status)}</Badge>
+      </div>
+      {reason && <p className="mt-2 text-sm text-red-700">{reason}</p>}
+      {svc.qualification_status === "approved" && <p className="mt-2 text-sm text-emerald-800">You can receive {svc.name} trips.</p>}
+      {svc.qualification_status === "pending" && <p className="mt-2 text-sm text-muted">Waiting for approval. Approving another service does not approve this one.</p>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {svc.qualification_status === "not_applied" && (
+          <Button size="sm" loading={busy === `apply${svc.service}`} onClick={() => void run(`apply${svc.service}`, () => api.rider.applyService(svc.service), `Applied for ${svc.name}`).then((r) => r && onChanged())}>
+            Apply
+          </Button>
+        )}
+        {rejected && svc.qualification_id != null && (
+          <Button size="sm" loading={busy === `re${svc.service}`} onClick={() => void run(`re${svc.service}`, () => api.rider.resubmitService(svc.qualification_id!), "Sent for approval again").then((r) => r && onChanged())}>
+            Submit again
+          </Button>
+        )}
+        <Link href={`/rider/onboarding?step=documents&service=${svc.service}`} className="inline-flex h-9 items-center rounded-xl bg-surface px-3 text-sm font-semibold ring-1 ring-line">
+          Documents
+        </Link>
+      </div>
+    </Card>
   );
 }
