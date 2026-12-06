@@ -39,6 +39,7 @@ export const CODE_ACTION: Record<string, string> = {
   emergency_contact_missing: "add_emergency_contact",
   deposit_required: "top_up_wallet",
   balance_below_minimum: "top_up_wallet",
+  cash_fee_not_covered: "top_up_wallet",
   wallet_inactive: "top_up_wallet",
   wallet_frozen: "contact_support",
   deposit_released: "top_up_wallet",

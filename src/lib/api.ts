@@ -75,7 +75,7 @@ const FRIENDLY: Record<string, string> = {
   tampered_quote: "Something changed with that price. Please get a new quote.",
   deposit_required: "Top up your wallet to the minimum deposit to start getting jobs.",
   balance_below_minimum: "Your wallet is below the minimum deposit. Top up to keep getting jobs. Fees from cash trips are taken from this wallet.",
-  cash_fee_not_covered: "Your wallet cannot cover the Rydnow fee for this cash trip. Top up your wallet, then accept it.",
+  cash_fee_not_covered: "Your wallet doesn't cover the commission on this cash job. Top up to take cash jobs like this.",
   invalid_pin: "That PIN is not right. Please try again.",
   pin_locked: "Too many wrong PINs. Please wait a little and try again.",
   security_cooldown: "For your safety, payouts pause for a while after a PIN or payout account change.",
