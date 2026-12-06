@@ -67,7 +67,14 @@ export function isActive(s: string) {
 }
 
 export const PAYMENT_LABEL: Record<string, string> = { cash: "Cash", momo: "Mobile Money", mobile_money: "Mobile Money", card: "Card", wallet: "Rydnow wallet" };
-export const NETWORK_LABEL: Record<string, string> = { mtn: "MTN MoMo", telecel: "Telecel Cash", vodafone: "Telecel Cash", airteltigo: "AirtelTigo Money" };
+export const NETWORK_LABEL: Record<string, string> = { mtn: "MTN MoMo", telecel: "Telecel Cash", vodafone: "Telecel Cash", airteltigo: "AirtelTigo Money", at: "AirtelTigo Money" };
+
+/** Provider value stored by the payout API: mtn, telecel, or at. */
+export function momoProvider(key: string): string {
+  if (key === "airteltigo") return "at";
+  if (key === "vodafone") return "telecel";
+  return key;
+}
 
 export function initials(name?: string | null) {
   return (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");
