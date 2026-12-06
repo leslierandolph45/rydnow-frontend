@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildOnboarding, missingProfileFields, serviceTripReason } from "./rider-onboarding.ts";
+import { buildOnboarding, missingProfileFields, serviceTripReason, uploadDocumentGroups } from "./rider-onboarding.ts";
 import type { OnboardingInput } from "./rider-onboarding.ts";
 
 const empty: OnboardingInput = {
@@ -91,5 +91,18 @@ describe("rider onboarding checklist", () => {
   it("counts a profile complete only when every required field is set", () => {
     assert.ok(missingProfileFields({ full_name: "Ama", gender: "prefer_not" }).includes("gender"));
     assert.ok(!missingProfileFields({ gender: "female" }).includes("gender"));
+  });
+
+  it("still lists the account documents when the service list is empty", () => {
+    const groups = uploadDocumentGroups([], null);
+    assert.equal(groups.length, 1);
+    assert.deepEqual(
+      groups[0]?.documents.map((d) => d.document_type),
+      ["ghana_card_front", "ghana_card_back", "selfie", "licence_front", "insurance", "roadworthy", "bike_photo"],
+    );
+    assert.equal(groups[0]?.documents[0]?.status, "not_started");
+    const withUpload = uploadDocumentGroups([], null, [{ id: 9, document_type: "selfie", status: "rejected", notes: "Too dark." }]);
+    assert.equal(withUpload[0]?.documents.find((d) => d.document_type === "selfie")?.status, "rejected");
+    assert.equal(withUpload[0]?.documents.find((d) => d.document_type === "selfie")?.reason, "Too dark.");
   });
 });

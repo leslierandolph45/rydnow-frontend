@@ -83,7 +83,7 @@ function OnboardingInner() {
       ) : error || !ob ? (
         <ErrorState message={error || "We couldn't load your checklist."} onRetry={() => { onboard.reload(); status.reload(); }} />
       ) : step === "documents" ? (
-        <DocumentsScreen ob={ob} serviceFilter={serviceFilter} onChanged={() => { onboard.reload(); status.reload(); }} />
+        <DocumentsScreen ob={ob} serviceFilter={serviceFilter} loadError={onboard.error} onRetry={() => { onboard.reload(); status.reload(); }} onChanged={() => { onboard.reload(); status.reload(); }} />
       ) : step === "verified" ? (
         <VerifiedScreen ob={ob} verification={status.data?.verification_status} rejection={status.data?.rejection_reason} onChanged={() => { onboard.reload(); status.reload(); }} />
       ) : step === "service" ? (
@@ -177,7 +177,7 @@ function SubmitReview({ ob, onChanged }: { ob: Onboarding; onChanged: () => void
   );
 }
 
-function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; serviceFilter: string | null; onChanged: () => void }) {
+function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: { ob: Onboarding; serviceFilter: string | null; loadError: string | null; onRetry: () => void; onChanged: () => void }) {
   const toast = useToast();
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -235,6 +235,12 @@ function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; ser
     <>
       <p className="text-sm text-muted">JPG, PNG, or PDF, up to 5 MB. Large photos are reduced on your phone before they upload. A rejected document can be uploaded again.</p>
       {!applied && <Notice className="mt-3">You haven't applied for a service yet. These are the documents we need to review your account. You can also choose a service first.</Notice>}
+      {(loadError || docs.error) && (
+        <Notice tone="red" className="mt-3">
+          {loadError || docs.error}{" "}
+          <button type="button" className="font-bold underline" onClick={() => { docs.reload(); onRetry(); }}>Retry</button>
+        </Notice>
+      )}
       <div className="mt-4 space-y-3">
         {services.map((svc) => (
           <Card key={svc.service}>
