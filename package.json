@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test src/lib/place.test.ts src/lib/pricing.test.ts src/lib/rider-onboarding.test.ts src/lib/documents.test.ts",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test src/lib/place.test.ts src/lib/pricing.test.ts src/lib/rider-onboarding.test.ts src/lib/documents.test.ts src/lib/cash-fee.test.ts",
     "typecheck": "tsc --noEmit --pretty false",
     "test:e2e": "node e2e/smoke.mjs",
     "icons": "node scripts/make-icons.mjs"
