@@ -291,14 +291,14 @@ export default function RiderHome() {
               </li>
             ))}
           </ul>
-          {s && !s.wallet.eligible && <p className="text-xs text-muted" data-testid="wallet-low">Your wallet is {money(s.wallet.balance)}. Cash jobs need at least {money(s.wallet.required_deposit || config?.rider.min_job_deposit)} or that job's commission, whichever is higher. Top up to take them. The money stays yours.</p>}
+          {s && !s.wallet.eligible && <p className="text-xs text-muted" data-testid="wallet-low">Your wallet is {money(s.wallet.balance)}. Cash jobs need at least {money(s.wallet.required_deposit || config?.rider.min_job_deposit)} or the commission on that job, whichever is higher. Top up to take them. The money stays yours.</p>}
         </Card>
       )}
 
       {services.length > 0 && (
         <Card className="space-y-2">
           <p className="font-bold text-ink">Trips you can receive</p>
-          {!serviceApproved && <p className="text-sm text-red-700">You can't go online or receive trips until a service is approved.</p>}
+          {!serviceApproved && <p className="text-sm text-red-700">You can&apos;t go online or receive trips until a service is approved.</p>}
           <ul className="space-y-2">
             {services.map((sv) => {
               const why = serviceTripReason(sv);
