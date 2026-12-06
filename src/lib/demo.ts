@@ -3,6 +3,8 @@
 // are SAMPLE DATA — the app shows a "Demo data" banner whenever this file is in use.
 // Prices mirror the backend's seeded PLACEHOLDER tariffs; they are not live Rydnow prices.
 import { ApiError } from "./api";
+import { buildOnboarding, DOC_LABEL, missingProfileFields, SERVICE_DOCUMENTS, serviceCards } from "./rider-onboarding";
+import type { ProfileInput } from "./rider-onboarding";
 import { coordsFromOsmId, encodeOsmPlaceId } from "./place";
 import type * as T from "./types";
 
@@ -12,7 +14,9 @@ const ACCRA = { lat: 5.6037, lng: -0.187 };
 
 export const DEMO_CODE = "123456";
 type DemoRole = "customer" | "rider" | "both";
-type DemoAccounts = { customer: boolean; rider: boolean; riderStatus: "pending" | "verified" | "under_review" | "approved" };
+type DemoAccounts = { customer: boolean; rider: boolean; riderStatus: "pending" | "verified" | "under_review" | "approved" | "rejected" | "suspended" };
+type QualRec = { id: number; status: string; reason: string };
+const DEMO_PHOTO = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 let roleHint: DemoRole = "customer";
 export function setDemoRole(r: DemoRole) {
   roleHint = r;
@@ -136,7 +140,8 @@ type State = {
   riderProfile: T.RiderProfile;
   pinSet: boolean;
   docs: T.RiderDoc[];
-  quals: Record<string, string>;
+  quals: Record<string, QualRec>;
+  momoNumber: string;
   selfieAt: number;
   seq: number;
   referralApplied: boolean;
@@ -246,7 +251,7 @@ function seed(): State {
     businesses: [],
     prefs: { marketing_email: true, marketing_sms: false, marketing_push: true, whatsapp_opt_in: false, unsubscribed_at: null },
     customerProfile: { role: "customer", full_name: "Ama Mensah", phone: "+233201111111", email: "ama@example.com", preferred_language: "en", referral_code: "AMA5K2", photo_url: null, total_bookings: 14, rating_average: 4.8, outstanding_fees: "0.00" },
-    riderProfile: { role: "rider", id: "demo-rider", rider_code: "RYD-K0F1", phone: "+233202222222", full_name: "Kofi Asante", preferred_language: "en", date_of_birth: "1994-03-12", gender: "male", ghana_card_number: "GHA-7********-3", city: "Accra", address: "Madina, Zongo Junction", emergency_contact_name: "Akua Asante", emergency_contact_phone: "+233244555111", emergency_contact_relationship: "Wife", motorbike_model: "Haojue HJ125", motorbike_plate_number: "M-24-GR 4471", motorbike_color: "Red", motorbike_year: 2022, license_number: "DL-4471-22", license_expiry_date: "2027-11-30", photo_url: null, momo_network: "mtn", momo_number_masked: "******4987", momo_account_name: "Kofi Asante", profile_missing_fields: [], profile_completion: 100 },
+    riderProfile: { role: "rider", id: "demo-rider", rider_code: "RYD-K0F1", phone: "+233202222222", full_name: "Kofi Asante", preferred_language: "en", date_of_birth: "1994-03-12", gender: "male", ghana_card_number: "GHA-7********-3", city: "Accra", address: "Madina, Zongo Junction", emergency_contact_name: "Akua Asante", emergency_contact_phone: "+233244555111", emergency_contact_relationship: "Wife", motorbike_model: "Haojue HJ125", motorbike_plate_number: "M-24-GR 4471", motorbike_color: "Red", motorbike_year: 2022, license_number: "DL-4471-22", license_expiry_date: "2027-11-30", photo_url: DEMO_PHOTO, momo_network: "mtn", momo_number_masked: "******4987", momo_account_name: "Kofi Asante", profile_missing_fields: [], profile_completion: 100 },
     pinSet: true,
     docs: [
       { id: 1, document_type: "ghana_card_front", file: "", document_number: "", expiry_date: null, status: "approved", notes: "", uploaded_at: ago(60 * 24 * 40) },
@@ -257,9 +262,16 @@ function seed(): State {
       { id: 6, document_type: "roadworthy", file: "", document_number: "", expiry_date: "2027-02-28", status: "approved", notes: "", uploaded_at: ago(60 * 24 * 40) },
       { id: 7, document_type: "bike_photo", file: "", document_number: "", expiry_date: null, status: "approved", notes: "", uploaded_at: ago(60 * 24 * 40) },
       { id: 8, document_type: "bike_registration", file: "", document_number: "", expiry_date: null, status: "approved", notes: "", uploaded_at: ago(60 * 24 * 40) },
-      { id: 9, document_type: "proof_of_address", file: "", document_number: "", expiry_date: null, status: "pending", notes: "", uploaded_at: ago(60 * 5) },
+      { id: 9, document_type: "proof_of_address", file: "", document_number: "", expiry_date: null, status: "approved", notes: "", uploaded_at: ago(60 * 24 * 20) },
+      { id: 10, document_type: "ghana_card_back", file: "", document_number: "", expiry_date: null, status: "approved", notes: "", uploaded_at: ago(60 * 24 * 40) },
+      { id: 11, document_type: "waste_permit", file: "", document_number: "", expiry_date: null, status: "approved", notes: "", uploaded_at: ago(60 * 24 * 20) },
     ],
-    quals: { okada: "approved", parcel: "approved", "waste-bin": "pending" },
+    quals: {
+      okada: { id: 1, status: "approved", reason: "" },
+      parcel: { id: 2, status: "approved", reason: "" },
+      "waste-bin": { id: 3, status: "pending", reason: "" },
+    },
+    momoNumber: "0244444987",
     selfieAt: now() - 3600 * 1000,
     seq: 1000,
     referralApplied: false,
@@ -276,6 +288,13 @@ function load(): State {
     for (const b of mem.bookings) b.stops ??= [];
     for (const b of mem.riderJobs) b.stops ??= [];
     mem.quotes ??= [];
+    mem.momoNumber ??= mem.riderProfile?.momo_number_masked || "";
+    mem.quals ??= {};
+    const storedQuals = mem.quals as Record<string, QualRec | string>;
+    for (const [k, v] of Object.entries(storedQuals)) {
+      if (typeof v === "string") mem.quals[k] = { id: k.length, status: v, reason: "" };
+    }
+    if (mem.riderProfile && !mem.riderProfile.photo_url && mem.riderProfile.profile_completion >= 100) mem.riderProfile.photo_url = DEMO_PHOTO;
   } catch {
     mem = seed();
   }
@@ -457,48 +476,68 @@ function intent(amount: string, channel: "card" | "momo", purpose: string): T.Pa
   };
 }
 
-function riderStatus(s: State): T.RiderStatus {
-  const approved = Object.entries(s.quals).filter(([, v]) => v === "approved").map(([k]) => k);
+function verificationOf(s: State): string {
+  return s.accounts?.rider && s.accounts.riderStatus !== "verified" && s.accounts.riderStatus !== "approved" ? s.accounts.riderStatus : "verified";
+}
+function profileInput(s: State): ProfileInput {
+  return { ...s.riderProfile, momo_number: s.momoNumber || s.riderProfile.momo_number_masked };
+}
+function syncProfile(s: State) {
+  const missing = missingProfileFields(profileInput(s));
+  s.riderProfile.profile_missing_fields = missing;
+  s.riderProfile.profile_completion = Math.round(((16 - missing.length) / 16) * 100);
+}
+function onboardingOf(s: State): T.Onboarding {
   const eligible = s.riderWallet >= 50;
-  const blockers: T.Blocker[] = [];
-  if (!eligible) blockers.push({ code: "deposit_required", message: "Top up your wallet to at least GH₵50.00 to receive jobs.", action: "top_up_wallet" });
-  if (!s.riderOnline) blockers.push({ code: "offline", message: "You are offline.", action: "go_online" });
+  return buildOnboarding({
+    profile: profileInput(s),
+    documents: s.docs.map((d) => ({ id: d.id, document_type: d.document_type, status: d.status, notes: d.notes, expiry_date: d.expiry_date, uploaded_at: d.uploaded_at })),
+    qualifications: Object.entries(s.quals).map(([service, q]) => ({ id: q.id, service, status: q.status, rejected_reason: q.reason })),
+    verification_status: verificationOf(s),
+    wallet_eligible: eligible,
+    wallet_issues: eligible ? [] : ["balance_below_minimum"],
+    required_deposit: "50.00",
+  });
+}
+function qualObject(s: State, service: string): T.Qualification {
+  const q = s.quals[service]!;
   return {
-    verification_status: s.accounts?.rider && s.accounts.riderStatus !== "verified" && s.accounts.riderStatus !== "approved" ? s.accounts.riderStatus : "verified",
+    id: q.id,
+    service,
+    status: q.status,
+    notes: q.reason,
+    rejected_reason: q.reason,
+    reviewed_at: null,
+    reviewed_by: null,
+    approved_at: q.status === "approved" ? iso() : null,
+    approved_by: null,
+    submitted_at: iso(),
+    created_at: iso(),
+  };
+}
+
+function riderStatus(s: State): T.RiderStatus {
+  const approved = Object.entries(s.quals).filter(([, v]) => v.status === "approved").map(([k]) => k);
+  const eligible = s.riderWallet >= 50;
+  const ob = onboardingOf(s);
+  const blockers: T.Blocker[] = ob.blockers.map((b) => ({ code: b.code, message: b.message, action: b.action || "" }));
+  if (!s.riderOnline) blockers.push({ code: "offline", message: "You are offline.", action: "go_online" });
+  const can = ob.blockers.length === 0;
+  return {
+    verification_status: verificationOf(s),
     rejection_reason: "",
     is_online: s.riderOnline,
     online_since: s.onlineAt ? iso(s.onlineAt) : null,
     approved_services: approved,
-    readiness: { can_go_online: eligible, ready: eligible, blockers, warnings: [{ code: "insurance_expiring", message: "Motorbike insurance expires in 59 day(s).", action: "renew_document" }] },
+    readiness: { can_go_online: can, ready: can, blockers, warnings: [{ code: "insurance_expiring", message: "Motorbike insurance expires in 59 day(s).", action: "renew_document" }] },
     selfie_required: now() - s.selfieAt > 24 * 3600 * 1000,
     wallet: { balance: money(s.riderWallet), eligible, issues: eligible ? [] : ["balance_below_minimum"], required_deposit: "50.00" },
-    onboarding: {
-      steps: [
-        { key: "profile", title: "Complete your profile", done: true, action: "complete_profile" },
-        { key: "documents", title: "Upload your documents", done: true, action: "upload_documents" },
-        { key: "verified", title: "Get verified", done: true, action: "complete_verification" },
-        { key: "service", title: "Get approved for a service", done: approved.length > 0, action: "apply_for_service" },
-        { key: "payout", title: "Set up mobile money payout", done: true, action: "set_up_payout" },
-        { key: "emergency", title: "Add an emergency contact", done: true, action: "add_emergency_contact" },
-        { key: "deposit", title: "Top up your wallet to receive trips", done: eligible, action: "top_up_wallet" },
-      ],
-      completed: eligible ? 7 : 6,
-      total: 7,
-      percent: eligible ? 100 : 86,
-      next_step: eligible ? null : { key: "deposit", title: "Top up your wallet to receive trips", action: "top_up_wallet" },
-    },
+    onboarding: ob,
     stats: { rating_average: 4.9, rating_count: 1102, completed_trips: 1284, acceptance_rate: 94 },
     tier: { code: "gold", label: "Gold" },
     platform_fee_pct: "15.00",
   };
 }
-
-const REQS: Record<string, string[]> = {
-  okada: ["ghana_card_front", "selfie", "licence_front", "licence_back", "insurance", "roadworthy", "bike_photo", "bike_registration"],
-  parcel: ["ghana_card_front", "selfie", "licence_front", "licence_back", "insurance", "roadworthy", "bike_photo", "bike_registration"],
-  "waste-bin": ["ghana_card_front", "selfie", "proof_of_address", "waste_permit", "licence_front"],
-};
-const DOC_LABELS: Record<string, string> = { ghana_card_front: "Ghana Card (front)", ghana_card_back: "Ghana Card (back)", licence_front: "Driving licence (front)", licence_back: "Driving licence (back)", selfie: "Selfie holding Ghana Card", insurance: "Motorbike insurance", roadworthy: "Roadworthy certificate", bike_registration: "Motorbike registration", bike_photo: "Motorbike photo", proof_of_address: "Proof of address", waste_permit: "Waste collection permit", other: "Other" };
 
 // ------------------------------------------------------------------ router
 export async function demoRequest<R>(method: string, path: string, query: Q, body: unknown): Promise<R> {
@@ -575,7 +614,10 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     if (M === "PATCH") {
       const target = (isRider ? s.riderProfile : s.customerProfile) as Record<string, unknown>;
       for (const [k, v] of Object.entries(b)) if (k !== "profile_photo") target[k] = v;
+      if (isRider && b.profile_photo) s.riderProfile.photo_url = DEMO_PHOTO;
+      if (isRider) syncProfile(s);
     }
+    if (isRider) syncProfile(s);
     out = isRider ? s.riderProfile : s.customerProfile;
   } else if (path === "/places/search/") {
     const q = String(query.q || "").toLowerCase();
@@ -869,34 +911,63 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     out = s.prefs;
   }
   // ---------------- rider
-  else if (path === "/rider/status/") out = riderStatus(s);
+  else if (path === "/rider/status/" || path === "/rider/onboarding/") out = path === "/rider/onboarding/" ? onboardingOf(s) : riderStatus(s);
   else if (path === "/rider/me/") out = { ...riderStatus(s), full_name: s.riderProfile.full_name };
   else if (path === "/rider/requirements/") {
+    const cards = serviceCards({
+      documents: s.docs.map((d) => ({ id: d.id, document_type: d.document_type, status: d.status, notes: d.notes, expiry_date: d.expiry_date, uploaded_at: d.uploaded_at })),
+      qualifications: Object.entries(s.quals).map(([service, q]) => ({ id: q.id, service, status: q.status, rejected_reason: q.reason })),
+    });
     out = {
-      services: Object.entries(REQS).map(([svc, types]) => ({
-        service: svc,
-        name: svc === "waste-bin" ? "Waste collection" : svc === "okada" ? "Okada" : "Parcel delivery",
-        qualification: s.quals[svc] ? { id: svc.length, status: s.quals[svc], notes: "" } : null,
-        documents: types.map((dt) => {
-          const d = [...s.docs].reverse().find((y) => y.document_type === dt);
-          return { document_type: dt, label: DOC_LABELS[dt] ?? dt, needs_expiry: ["licence_front", "insurance", "roadworthy", "waste_permit"].includes(dt), status: d?.status ?? "missing", notes: d?.notes ?? "", expiry_date: d?.expiry_date ?? null, uploaded_at: d?.uploaded_at ?? null };
-        }),
+      services: cards.map((c) => ({
+        service: c.service,
+        name: c.name,
+        qualification: c.qualification_id ? { id: c.qualification_id, status: c.qualification_status, notes: c.reason, rejected_reason: c.reason } : null,
+        documents: c.documents,
       })),
-      document_types: Object.entries(DOC_LABELS).map(([key, label]) => ({ key, label })),
+      document_types: Object.entries(DOC_LABEL).map(([key, label]) => ({ key, label })),
     } satisfies T.Requirements;
   } else if (path === "/rider/documents/") {
     if (M === "POST") {
-      const d = { id: ++s.seq, document_type: String(b.document_type), file: "", document_number: String(b.document_number || ""), expiry_date: (b.expiry_date as string) || null, status: "pending", notes: "", uploaded_at: iso() };
+      const type = String(b.document_type || "");
+      if (!DOC_LABEL[type]) fail(400, "Choose one of the listed documents.", "file_type_invalid");
+      const file = b.file as File | undefined;
+      if (file && typeof file === "object" && "size" in file) {
+        if (!file.size) fail(400, "That file is empty.", "file_empty");
+        if (file.size > 5 * 1024 * 1024) fail(400, "File too large. Maximum size is 5 MB.", "file_too_large");
+        const name = String(file.name || "");
+        const typeOk = /\.(jpe?g|png|pdf|webp)$/i.test(name) || ["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(String(file.type || ""));
+        if (name && !typeOk) fail(400, "Please choose a JPG, PNG, or PDF.", "file_type_invalid");
+      }
+      if (s.docs.some((d) => d.document_type === type && d.status === "pending")) fail(400, "That document is already waiting for review.", "document_pending");
+      const d = { id: ++s.seq, document_type: type, file: `/api/rider/documents/${s.seq}/file/`, document_number: String(b.document_number || "").toUpperCase(), expiry_date: (b.expiry_date as string) || null, status: "pending", notes: "", uploaded_at: iso() };
       s.docs.push(d);
       out = d;
     } else out = s.docs;
   } else if (path === "/rider/qualifications/") {
-    const svc = String(b.service);
-    s.quals[svc] ??= "pending";
-    out = { id: svc.length, service: svc, status: s.quals[svc] };
+    if (M === "GET") out = Object.keys(s.quals).map((svc) => qualObject(s, svc));
+    else {
+      const svc = String(b.service || "");
+      if (!SERVICE_DOCUMENTS[svc]) fail(400, "Choose okada, parcel, or waste.");
+      s.quals[svc] ??= { id: ++s.seq, status: "pending", reason: "" };
+      out = qualObject(s, svc);
+    }
+  } else if ((x = m(/^\/rider\/qualifications\/(\d+)\/resubmit\/$/))) {
+    const found = Object.entries(s.quals).find(([, q]) => q.id === Number(x![1]));
+    if (!found) fail(404, "That application was not found.");
+    if (found[1].status !== "rejected" && found[1].status !== "expired") fail(400, "Only a rejected or expired application can be sent again.", "not_submittable");
+    found[1].status = "pending";
+    found[1].reason = "";
+    out = qualObject(s, found[0]);
   } else if (path === "/rider/submit-review/") {
-    if (s.accounts?.rider) s.accounts.riderStatus = "under_review";
-    out = { verification_status: s.accounts?.riderStatus && s.accounts.riderStatus !== "verified" && s.accounts.riderStatus !== "approved" ? s.accounts.riderStatus : "under_review" };
+    const v = verificationOf(s);
+    if (v !== "pending" && v !== "rejected") fail(400, "Submit for review is only available while your account is pending or was rejected.", "not_submittable");
+    const docs = onboardingOf(s).steps.find((st) => st.key === "documents");
+    if (docs?.status === "rejected") fail(400, docs.reason || "A document was rejected.", "documents_rejected");
+    if (docs?.status !== "pending" && docs?.status !== "approved") fail(400, docs?.reason || "Upload the required documents first.", "documents_incomplete");
+    if (!s.accounts) s.accounts = { customer: false, rider: true, riderStatus: "under_review" };
+    else s.accounts.riderStatus = "under_review";
+    out = { verification_status: "under_review", submitted_at: iso() };
   }
   else if (path === "/rider/selfie-check/") {
     if (M === "POST") {
@@ -904,7 +975,9 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
       out = { id: ++s.seq, status: "passed" };
     } else out = { required: now() - s.selfieAt > 24 * 3600000, latest: { id: 1, status: "passed", score: "0.97", provider: "stub", created_at: iso(s.selfieAt) } };
   } else if (path === "/rider/go-online/") {
-    if (s.riderWallet < 50) fail(400, "Top up your wallet to at least GH₵50.00 to receive jobs.", "balance_below_minimum");
+    const block = onboardingOf(s).blockers[0];
+    if (block) fail(400, block.message, block.code);
+    if (now() - s.selfieAt > 24 * 3600 * 1000) fail(400, "Take a quick selfie before you go online.", "selfie_required");
     s.riderOnline = true;
     s.onlineAt = now();
     out = { is_online: true, online_since: iso() };
@@ -917,6 +990,12 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
   else if ((x = m(/^\/rider\/offers\/(\d+)\/(accept|decline)\/$/))) {
     const o = s.offer;
     if (!o || o.id !== Number(x[1])) fail(400, "This job is no longer available.", "offer_expired");
+    if (x[2] === "accept") {
+      const block = onboardingOf(s).blockers[0];
+      if (block) fail(400, block.message, block.code);
+      const q = s.quals[o.service_type];
+      if (!q || q.status !== "approved") fail(400, `You are not approved for ${o.service_type === "waste-bin" ? "waste" : o.service_type} trips, so you can't accept this job.`, "service_not_approved");
+    }
     s.offer = null;
     if (x[2] === "decline") {
       s.offerCooldown = now() + 5000;
@@ -966,7 +1045,7 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     const pts = LANDMARKS.map((l, i) => ({ lat: l.lat!, lng: l.lng!, count: [18, 14, 22, 9, 12, 7, 16][i]! }));
     out = { hours: Number(query.hours || 3), cell_degrees: 0.02, points: pts, total: pts.reduce((a, p) => a + p.count, 0) } satisfies T.Heatmap;
   } else if (path === "/rider/announcements/") out = [{ id: 1, title: "Free helmet check this Saturday", body: "Bring your helmet to the Madina hub between 9am and 1pm for a free safety check and a new visor.", audience: "riders", published_at: ago(60 * 20), service_key: "" }, { id: 2, title: "Christmas demand bonus", body: "Complete 40 trips between 20 and 27 December to earn a GH₵60 bonus. Bonus rules are set by Rydnow and may change.", audience: "riders", published_at: ago(60 * 48), service_key: "okada" }];
-  else if (path === "/rider/wallet/summary/") out = { balance: money(s.riderWallet), held_balance: "0.00", withdrawable: money(Math.max(0, s.riderWallet - 50)), currency: "GHS", required_deposit: "50.00", deposit_shortfall: money(Math.max(0, 50 - s.riderWallet)), job_eligible: s.riderWallet >= 50, issues: s.riderWallet >= 50 ? [] : ["balance_below_minimum"], pin_set: s.pinSet, payout_account: "******4987", is_frozen: false, instant_payout_threshold: "200.00", min_withdrawal: "5.00", max_withdrawal: "1000.00", daily_withdrawal_limit: "1000.00", max_withdrawals_per_day: 3, security_cooldown_hours: 24, deposit_hold_hours: 24, payout_method: "mobile_money", payout_provider: "mtn", payout_account_name: "Kofi Asante" } satisfies T.RiderWalletSummary;
+  else if (path === "/rider/wallet/summary/") out = { balance: money(s.riderWallet), held_balance: "0.00", withdrawable: money(Math.max(0, s.riderWallet - 50)), currency: "GHS", required_deposit: "50.00", deposit_shortfall: money(Math.max(0, 50 - s.riderWallet)), job_eligible: s.riderWallet >= 50, issues: s.riderWallet >= 50 ? [] : ["balance_below_minimum"], pin_set: s.pinSet, payout_account: s.riderProfile.momo_number_masked, is_frozen: false, instant_payout_threshold: "200.00", min_withdrawal: "5.00", max_withdrawal: "1000.00", daily_withdrawal_limit: "1000.00", max_withdrawals_per_day: 3, security_cooldown_hours: 24, deposit_hold_hours: 24, payout_method: "mobile_money", payout_provider: s.riderProfile.momo_network, payout_account_name: s.riderProfile.momo_account_name } satisfies T.RiderWalletSummary;
   else if (path === "/rider/wallet/transactions/") out = { results: s.riderTx };
   else if (path === "/rider/wallet/withdrawals/history/") out = { results: s.withdrawals };
   else if (path === "/rider/wallet/deposits/") {
@@ -987,7 +1066,20 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
   } else if (path === "/rider/wallet/pin/") {
     s.pinSet = true;
     out = { pin_set: true };
-  } else if (path === "/rider/wallet/payout-account/") out = { payout_account: `******${String(b.account_number).slice(-4)}` };
+  } else if (path === "/rider/wallet/payout-account/") {
+    const provider = String(b.provider || "");
+    const network = provider === "airteltigo" ? "at" : provider === "vodafone" ? "telecel" : provider;
+    if (!["mtn", "telecel", "at"].includes(network)) fail(400, "Choose MTN, Telecel, or AirtelTigo.");
+    const name = String(b.account_name || "").trim();
+    const num = String(b.account_number || "").replace(/\s/g, "");
+    if (!name || !num) fail(400, "Add the name on the account and the MoMo number.");
+    s.riderProfile.momo_network = network;
+    s.riderProfile.momo_account_name = name;
+    s.momoNumber = num;
+    s.riderProfile.momo_number_masked = `******${num.slice(-4)}`;
+    syncProfile(s);
+    out = { payout_account: s.riderProfile.momo_number_masked };
+  }
   else fail(404, `Demo mode has no data for ${path}`);
 
   save();
