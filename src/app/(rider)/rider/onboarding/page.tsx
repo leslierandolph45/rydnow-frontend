@@ -9,7 +9,7 @@ import { Badge, Button, Card, ErrorState, Field, Input, Notice, Section, Sheet, 
 import { api, errorMessage } from "@/lib/api";
 import { prepareDocumentFile } from "@/lib/documents";
 import { dateOnly } from "@/lib/format";
-import { documentsReadyForReview, isStepDone, serviceTripReason } from "@/lib/rider-onboarding";
+import { documentsReadyForReview, isStepDone, serviceTripReason, uploadDocumentGroups } from "@/lib/rider-onboarding";
 import { ACTION_HREF } from "@/lib/rider";
 import type { Onboarding, OnboardingDocument, OnboardingService, OnboardingStep } from "@/lib/types";
 
@@ -187,8 +187,9 @@ function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; ser
   const [docNo, setDocNo] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
 
-  const services = serviceFilter ? ob.services.filter((s) => s.service === serviceFilter) : ob.services;
-  const applied = ob.services.some((s) => s.qualification_status !== "not_applied");
+  const docs = useQuery(() => api.rider.documents(), []);
+  const services = uploadDocumentGroups(ob.services, serviceFilter, docs.data);
+  const applied = ob.services.some((s) => s.qualification_status && s.qualification_status !== "not_applied");
 
   function openDoc(doc: OnboardingDocument) {
     if (doc.status === "pending") return;
@@ -222,6 +223,7 @@ function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; ser
       toast("success", `${pending.label} uploaded. It's pending review.`);
       setPending(null);
       setFile(null);
+      docs.reload();
       onChanged();
     } catch (e) {
       toast("error", errorMessage(e));
@@ -252,7 +254,7 @@ function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; ser
           </Card>
         ))}
       </div>
-      <SubmitReview ob={ob} onChanged={onChanged} />
+      <SubmitReview ob={{ ...ob, services }} onChanged={onChanged} />
 
       <input ref={cameraRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void take(f); }} />
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.pdf,.webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void take(f); }} />
