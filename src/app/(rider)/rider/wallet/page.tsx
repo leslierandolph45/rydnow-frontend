@@ -8,6 +8,8 @@ import { useConfig, useQuery, useToast } from "@/components/providers";
 import { Badge, Button, Card, ErrorState, Field, Input, ListSkeleton, Notice, Segmented, Sheet, Skeleton, TopBar } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { dateTime, momoProvider, money, NETWORK_LABEL, normalisePhone, shownNetwork, uuid } from "@/lib/format";
+import { isStepDone } from "@/lib/rider-onboarding";
+import type { OnboardingStep, RiderWalletSummary } from "@/lib/types";
 
 function PinInput({ value, onChange, label, id }: { value: string; onChange: (v: string) => void; label: string; id: string }) {
   return (
@@ -17,6 +19,13 @@ function PinInput({ value, onChange, label, id }: { value: string; onChange: (v:
   );
 }
 
+function depositNote(s: RiderWalletSummary, step?: OnboardingStep) {
+  if (step && isStepDone(step)) return null;
+  const reason = step?.reason || (Number(s.deposit_shortfall) > 0 ? `Add ${money(s.deposit_shortfall)} to reach the ${money(s.required_deposit)} job deposit.` : !s.job_eligible ? "Top up your wallet before you can receive trips." : "");
+  if (!reason) return null;
+  return <Notice tone="gold" className="mt-3">{reason} It stays in your wallet — it is not a fee. You can't go online while this step is unfinished.</Notice>;
+}
+
 function WalletInner() {
   const sp = useSearchParams();
   const { config } = useConfig();
@@ -24,6 +33,7 @@ function WalletInner() {
   const w = useQuery(() => api.rider.wallet(), []);
   const tx = useQuery(() => api.rider.walletTx(), []);
   const wd = useQuery(() => api.rider.withdrawals(), []);
+  const onboard = useQuery(() => api.rider.onboarding(), []);
   const [tab, setTab] = useState<"activity" | "payouts">("activity");
   const [sheet, setSheet] = useState<null | "deposit" | "withdraw" | "pin" | "account">(null);
   const [busy, setBusy] = useState(false);
@@ -61,6 +71,7 @@ function WalletInner() {
     w.reload();
     tx.reload();
     wd.reload();
+    onboard.reload();
   };
   async function go(fn: () => Promise<unknown>, ok: string) {
     setBusy(true);
@@ -82,7 +93,7 @@ function WalletInner() {
     setBusy(true);
     try {
       const i = await api.rider.deposit({ amount, network, phone: normalisePhone(phone)! });
-      toast("info", i.display_text || "Approve the MoMo prompt on your phone. Your balance updates once it's paid.");
+      toast("info", i.display_text || "Approve the MoMo prompt on your phone. This checklist step completes once the top-up is paid.");
       setSheet(null);
       reload();
     } catch (e) {
@@ -118,7 +129,7 @@ function WalletInner() {
 
   return (
     <div>
-      <TopBar title="Wallet" back={false} />
+      <TopBar title={sp.get("deposit") ? "Top up to receive trips" : sp.get("setup") ? "Mobile money payout" : "Wallet"} back={sp.get("deposit") || sp.get("setup") ? "/rider/onboarding" : false} />
       {w.loading ? (
         <Skeleton className="h-52 rounded-3xl" />
       ) : w.error || !s ? (
@@ -158,7 +169,7 @@ function WalletInner() {
               </Button>
             </div>
           </div>
-          {Number(s.deposit_shortfall) > 0 && <Notice tone="gold" className="mt-3">Add {money(s.deposit_shortfall)} to reach the {money(s.required_deposit)} job deposit. It stays in your wallet — it&apos;s not a fee. Rydnow fees from cash trips are taken from this balance, so you stop getting jobs when it drops below {money(s.required_deposit)}.</Notice>}
+          {depositNote(s, onboard.data?.steps.find((st) => st.key === "deposit"))}
           {s.is_frozen && <Notice tone="red" className="mt-3">Your wallet is on hold. Please contact support.</Notice>}
 
           <Card className="mt-4 divide-y divide-line p-0">
@@ -219,8 +230,9 @@ function WalletInner() {
         </div>
       </div>
 
-      <Sheet open={sheet === "deposit"} onClose={() => setSheet(null)} title="Top up with MoMo" footer={<Button block size="lg" variant="gold" loading={busy} onClick={() => void deposit()}>Top up {money(amount)}</Button>}>
+      <Sheet open={sheet === "deposit"} onClose={() => setSheet(null)} title="Top up to receive trips" footer={<Button block size="lg" variant="gold" loading={busy} onClick={() => void deposit()}>Top up {money(amount)}</Button>}>
         <div className="space-y-3 pb-2">
+          <Notice tone="gold">You need at least {money(s?.required_deposit || onboard.data?.steps.find((st) => st.key === "deposit")?.required_amount || "50")} in this wallet before you can go online and receive trips. The money stays yours.</Notice>
           <Field label="Amount (GH₵)" htmlFor="da">
             <Input id="da" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
           </Field>
