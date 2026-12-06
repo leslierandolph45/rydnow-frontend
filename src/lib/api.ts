@@ -181,6 +181,60 @@ const patch = <R>(p: string, body: unknown) => request<R>("PATCH", p, { body });
 const del = (p: string) => request<void>("DELETE", p);
 const upload = <R>(p: string, form: FormData, method = "POST", query?: Query) => request<R>(method, p, { form, query });
 
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Multipart upload that reports 0–100 while the file is leaving the phone. */
+export async function uploadWithProgress<R>(path: string, form: FormData, onProgress?: (pct: number) => void): Promise<R> {
+  if (DEMO_MODE) {
+    onProgress?.(20);
+    await delay(120);
+    onProgress?.(70);
+    const { demoRequest } = await import("./demo");
+    const result = await demoRequest<R>("POST", path, {}, Object.fromEntries(form.entries()));
+    onProgress?.(100);
+    return result;
+  }
+  const send = () =>
+    new Promise<XMLHttpRequest>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", apiUrl(`/api${path}`));
+      xhr.setRequestHeader("Accept", "application/json");
+      if (tokens.access) xhr.setRequestHeader("Authorization", `Bearer ${tokens.access}`);
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+      };
+      xhr.onload = () => resolve(xhr);
+      xhr.onerror = () => reject(new ApiError(0, "Network error"));
+      xhr.send(form);
+    });
+  let xhr: XMLHttpRequest;
+  try {
+    xhr = await send();
+    if (xhr.status === 401 && tokens.refresh && (await tryRefresh())) xhr = await send();
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(0, "Network error");
+  }
+  if (xhr.status === 401) {
+    tokens.clear();
+    onUnauthorized.handler();
+  }
+  if (xhr.status < 200 || xhr.status >= 300) {
+    let body: unknown;
+    try {
+      body = JSON.parse(xhr.responseText);
+    } catch {
+      body = undefined;
+    }
+    throw new ApiError(xhr.status, `HTTP ${xhr.status}`, body);
+  }
+  onProgress?.(100);
+  if (!xhr.responseText) return undefined as R;
+  return JSON.parse(xhr.responseText) as R;
+}
+
 /** Which profile a dual-role account is editing. Rider mode asks for the rider row; everything else asks for the customer row. */
 function profileAs(): "customer" | "rider" {
   return tokens.role === "rider" ? "rider" : "customer";
@@ -328,18 +382,29 @@ export const api = {
   rider: {
     me: () => get<Record<string, unknown>>("/rider/me/"),
     status: () => get<T.RiderStatus>("/rider/status/"),
+    /** Checklist with per-step status. Older servers only embed it on /rider/status/. */
+    onboarding: async () => {
+      try {
+        return await get<T.Onboarding>("/rider/onboarding/");
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return (await get<T.RiderStatus>("/rider/status/")).onboarding;
+        throw e;
+      }
+    },
     requirements: () => get<T.Requirements>("/rider/requirements/"),
     documents: () => get<T.RiderDoc[]>("/rider/documents/"),
-    uploadDocument: (b: { document_type: string; file: File; expiry_date?: string; document_number?: string }) => {
+    uploadDocument: (b: { document_type: string; file: File; expiry_date?: string; document_number?: string }, onProgress?: (pct: number) => void) => {
       const f = new FormData();
       f.append("document_type", b.document_type);
       f.append("file", b.file);
       if (b.expiry_date) f.append("expiry_date", b.expiry_date);
       if (b.document_number) f.append("document_number", b.document_number);
-      return upload<T.RiderDoc>("/rider/documents/", f);
+      return uploadWithProgress<T.RiderDoc>("/rider/documents/", f, onProgress);
     },
-    applyService: (service: string) => post<{ id: number; service: string; status: string }>("/rider/qualifications/", { service }),
-    submitReview: () => post<{ verification_status: string }>("/rider/submit-review/"),
+    qualifications: () => get<T.Qualification[]>("/rider/qualifications/"),
+    applyService: (service: string) => post<T.Qualification>("/rider/qualifications/", { service }),
+    resubmitService: (id: number) => post<T.Qualification>(`/rider/qualifications/${id}/resubmit/`),
+    submitReview: () => post<{ verification_status: string; submitted_at?: string }>("/rider/submit-review/"),
     selfie: () => get<T.Selfie>("/rider/selfie-check/"),
     uploadSelfie: (file: File) => {
       const f = new FormData();
