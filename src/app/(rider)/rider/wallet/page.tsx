@@ -7,7 +7,7 @@ import { TxList } from "@/components/TxList";
 import { useConfig, useQuery, useToast } from "@/components/providers";
 import { Badge, Button, Card, ErrorState, Field, Input, ListSkeleton, Notice, Segmented, Sheet, Skeleton, TopBar } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import { dateTime, money, NETWORK_LABEL, normalisePhone, uuid } from "@/lib/format";
+import { dateTime, momoProvider, money, NETWORK_LABEL, normalisePhone, shownNetwork, uuid } from "@/lib/format";
 
 function PinInput({ value, onChange, label, id }: { value: string; onChange: (v: string) => void; label: string; id: string }) {
   return (
@@ -50,7 +50,11 @@ function WalletInner() {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setAmount(Number(s.deposit_shortfall) > 0 ? s.deposit_shortfall : config?.rider.min_job_deposit ?? "50");
       setSheet("deposit");
-    } else if (sp.get("setup")) setSheet(s.pin_set ? "account" : "pin");
+    } else if (sp.get("setup")) {
+      if (s.payout_account_name) setAccName(s.payout_account_name);
+      if (s.payout_provider) setAccNet(shownNetwork(s.payout_provider, config?.momo_networks ?? []));
+      setSheet(s.pin_set ? "account" : "pin");
+    }
   }, [s, sp, config]);
 
   const reload = () => {
@@ -106,7 +110,7 @@ function WalletInner() {
   async function saveAccount() {
     const num = normalisePhone(accNum);
     if (!accName.trim() || !num || pin.length !== 6) return toast("error", "Fill in the name, MoMo number and your PIN.");
-    await go(() => api.rider.setPayoutAccount({ account_name: accName.trim(), account_number: "0" + num.slice(4), provider: accNet, pin }), "Payout account saved");
+    await go(() => api.rider.setPayoutAccount({ account_name: accName.trim(), account_number: "0" + num.slice(4), provider: momoProvider(accNet), pin }), "Payout account saved");
     setPin("");
   }
 
@@ -158,7 +162,11 @@ function WalletInner() {
           {s.is_frozen && <Notice tone="red" className="mt-3">Your wallet is on hold. Please contact support.</Notice>}
 
           <Card className="mt-4 divide-y divide-line p-0">
-            <button type="button" onClick={() => setSheet("account")} className="flex min-h-16 w-full items-center gap-3 px-4 text-left">
+            <button type="button" onClick={() => {
+              if (s.payout_account_name) setAccName(s.payout_account_name);
+              if (s.payout_provider) setAccNet(shownNetwork(s.payout_provider, config?.momo_networks ?? []));
+              setSheet("account");
+            }} className="flex min-h-16 w-full items-center gap-3 px-4 text-left">
               <Smartphone className="h-5 w-5 text-brand-700" />
               <span className="flex-1">
                 <span className="block font-semibold">Payout account</span>
@@ -278,7 +286,7 @@ function WalletInner() {
             <Input id="anum" type="tel" inputMode="tel" value={accNum} onChange={(e) => setAccNum(e.target.value)} />
           </Field>
           <PinInput id="ap" label="Wallet PIN" value={pin} onChange={setPin} />
-          <p className="text-xs text-muted">For your safety, payouts pause for a short time after you change this.</p>
+          <p className="text-xs text-muted">This is where your trip earnings are sent. Saving it completes the mobile money step on your checklist. For your safety, payouts pause for a short time after you change this.</p>
         </div>
       </Sheet>
     </div>

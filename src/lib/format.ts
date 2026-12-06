@@ -76,6 +76,15 @@ export function momoProvider(key: string): string {
   return key;
 }
 
+/** Pick the network key the payout form can highlight. */
+export function shownNetwork(provider: string, networks: { key: string }[]): string {
+  const keys = networks.map((n) => n.key);
+  if (keys.includes(provider)) return provider;
+  if ((provider === "at" || provider === "airteltigo") && keys.includes("airteltigo")) return "airteltigo";
+  if ((provider === "at" || provider === "airteltigo") && keys.includes("at")) return "at";
+  return keys[0] || provider || "mtn";
+}
+
 export function initials(name?: string | null) {
   return (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");
 }
