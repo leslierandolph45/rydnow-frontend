@@ -186,6 +186,7 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
   const [expiry, setExpiry] = useState("");
   const [docNo, setDocNo] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const docs = useQuery(() => api.rider.documents(), []);
   const services = uploadDocumentGroups(ob.services, serviceFilter, docs.data);
@@ -198,6 +199,7 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
     setExpiry(doc.expiry_date?.slice(0, 10) || "");
     setDocNo("");
     setProgress(null);
+    setUploadError(null);
   }
 
   async function take(picked: File | undefined) {
@@ -215,6 +217,7 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
     if (!pending || !file || progress != null) return;
     if (pending.needs_expiry && !expiry) return toast("error", "Add the expiry date shown on the document.");
     setProgress(0);
+    setUploadError(null);
     try {
       await api.rider.uploadDocument(
         { document_type: pending.document_type, file, expiry_date: expiry || undefined, document_number: docNo || undefined },
@@ -226,7 +229,9 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
       docs.reload();
       onChanged();
     } catch (e) {
-      toast("error", errorMessage(e));
+      const message = errorMessage(e);
+      setUploadError(message);
+      toast("error", message);
       setProgress(null);
     }
   }
@@ -272,6 +277,12 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
       >
         <div className="space-y-3 pb-2">
           {pending?.reason && <Notice tone="red">{pending.reason}</Notice>}
+          {uploadError && (
+            <Notice tone="red">
+              {uploadError}{" "}
+              <button type="button" className="font-bold underline" onClick={() => void upload()}>Retry</button>
+            </Notice>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <Button type="button" variant="secondary" onClick={() => {
               const input = cameraRef.current;
