@@ -9,7 +9,7 @@ import { Badge, Button, Card, ErrorState, Field, Input, Notice, Section, Sheet, 
 import { api, errorMessage } from "@/lib/api";
 import { prepareDocumentFile } from "@/lib/documents";
 import { dateOnly } from "@/lib/format";
-import { documentsReadyForReview, isStepDone, serviceTripReason } from "@/lib/rider-onboarding";
+import { documentsReadyForReview, isStepDone, serviceTripReason, uploadDocumentGroups } from "@/lib/rider-onboarding";
 import { ACTION_HREF } from "@/lib/rider";
 import type { Onboarding, OnboardingDocument, OnboardingService, OnboardingStep } from "@/lib/types";
 
@@ -83,7 +83,7 @@ function OnboardingInner() {
       ) : error || !ob ? (
         <ErrorState message={error || "We couldn't load your checklist."} onRetry={() => { onboard.reload(); status.reload(); }} />
       ) : step === "documents" ? (
-        <DocumentsScreen ob={ob} serviceFilter={serviceFilter} onChanged={() => { onboard.reload(); status.reload(); }} />
+        <DocumentsScreen ob={ob} serviceFilter={serviceFilter} loadError={onboard.error} onRetry={() => { onboard.reload(); status.reload(); }} onChanged={() => { onboard.reload(); status.reload(); }} />
       ) : step === "verified" ? (
         <VerifiedScreen ob={ob} verification={status.data?.verification_status} rejection={status.data?.rejection_reason} onChanged={() => { onboard.reload(); status.reload(); }} />
       ) : step === "service" ? (
@@ -177,7 +177,7 @@ function SubmitReview({ ob, onChanged }: { ob: Onboarding; onChanged: () => void
   );
 }
 
-function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; serviceFilter: string | null; onChanged: () => void }) {
+function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: { ob: Onboarding; serviceFilter: string | null; loadError: string | null; onRetry: () => void; onChanged: () => void }) {
   const toast = useToast();
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -187,8 +187,9 @@ function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; ser
   const [docNo, setDocNo] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
 
-  const services = serviceFilter ? ob.services.filter((s) => s.service === serviceFilter) : ob.services;
-  const applied = ob.services.some((s) => s.qualification_status !== "not_applied");
+  const docs = useQuery(() => api.rider.documents(), []);
+  const services = uploadDocumentGroups(ob.services, serviceFilter, docs.data);
+  const applied = ob.services.some((s) => s.qualification_status && s.qualification_status !== "not_applied");
 
   function openDoc(doc: OnboardingDocument) {
     if (doc.status === "pending") return;
@@ -222,6 +223,7 @@ function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; ser
       toast("success", `${pending.label} uploaded. It's pending review.`);
       setPending(null);
       setFile(null);
+      docs.reload();
       onChanged();
     } catch (e) {
       toast("error", errorMessage(e));
@@ -233,6 +235,12 @@ function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; ser
     <>
       <p className="text-sm text-muted">JPG, PNG, or PDF, up to 5 MB. Large photos are reduced on your phone before they upload. A rejected document can be uploaded again.</p>
       {!applied && <Notice className="mt-3">You haven't applied for a service yet. These are the documents we need to review your account. You can also choose a service first.</Notice>}
+      {(loadError || docs.error) && (
+        <Notice tone="red" className="mt-3">
+          {loadError || docs.error}{" "}
+          <button type="button" className="font-bold underline" onClick={() => { docs.reload(); onRetry(); }}>Retry</button>
+        </Notice>
+      )}
       <div className="mt-4 space-y-3">
         {services.map((svc) => (
           <Card key={svc.service}>
@@ -252,7 +260,7 @@ function DocumentsScreen({ ob, serviceFilter, onChanged }: { ob: Onboarding; ser
           </Card>
         ))}
       </div>
-      <SubmitReview ob={ob} onChanged={onChanged} />
+      <SubmitReview ob={{ ...ob, services }} onChanged={onChanged} />
 
       <input ref={cameraRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void take(f); }} />
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.pdf,.webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void take(f); }} />

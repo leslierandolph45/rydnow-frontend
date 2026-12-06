@@ -344,11 +344,90 @@ export function serviceTripReason(service: OnboardingService): string {
   return service.reason || `${name} is not approved, so you can't receive those trips.`;
 }
 
+function blankDocument(type: string): OnboardingDocument {
+  return {
+    document_type: type,
+    label: DOC_LABEL[type] ?? type,
+    status: "not_started",
+    reason: "",
+    needs_expiry: EXPIRY_DOCUMENTS.has(type),
+    expiry_date: null,
+    document_id: null,
+    notes: "",
+  };
+}
+
+function asDocument(raw: Partial<OnboardingDocument> & { document_type?: string }): OnboardingDocument | null {
+  const type = raw.document_type;
+  if (!type) return null;
+  return {
+    ...blankDocument(type),
+    label: raw.label || DOC_LABEL[type] || type,
+    status: raw.status || "not_started",
+    reason: raw.reason || raw.notes || "",
+    needs_expiry: raw.needs_expiry ?? EXPIRY_DOCUMENTS.has(type),
+    expiry_date: raw.expiry_date ?? null,
+    document_id: raw.document_id ?? null,
+    notes: raw.notes || raw.reason || "",
+    uploaded_at: raw.uploaded_at ?? null,
+  };
+}
+
+/** Rows to render on the upload screen. An empty `services` list still returns the account documents. */
+export function uploadDocumentGroups(
+  services: Array<Partial<OnboardingService>> | null | undefined,
+  serviceFilter?: string | null,
+  uploads?: Array<{ id?: number; document_type?: string; status?: string; notes?: string; expiry_date?: string | null; uploaded_at?: string | null }> | null,
+): OnboardingService[] {
+  const list = Array.isArray(services) ? services : [];
+  const picked = serviceFilter ? list.filter((s) => s.service === serviceFilter) : list;
+  const withDocs = picked
+    .map((svc) => {
+      const documents = (svc.documents ?? []).map(asDocument).filter((d): d is OnboardingDocument => !!d);
+      if (!documents.length) return null;
+      const service = svc.service || "account";
+      return {
+        service,
+        name: svc.name || SERVICE_NAME[service] || "Documents",
+        status: svc.status || "not_started",
+        qualification_status: svc.qualification_status || "not_applied",
+        reason: svc.reason || "",
+        qualification_id: svc.qualification_id ?? null,
+        documents,
+      } satisfies OnboardingService;
+    })
+    .filter((svc): svc is OnboardingService => !!svc);
+  if (withDocs.length) return withDocs;
+
+  const known = new Map<string, OnboardingDocument>();
+  for (const svc of list) {
+    for (const raw of svc.documents ?? []) {
+      const doc = asDocument(raw);
+      if (doc) known.set(doc.document_type, doc);
+    }
+  }
+  for (const raw of uploads ?? []) {
+    const doc = asDocument({ ...raw, document_id: raw.id ?? null });
+    if (doc) known.set(doc.document_type, doc);
+  }
+  const types = serviceFilter && SERVICE_DOCUMENTS[serviceFilter] ? [...SERVICE_DOCUMENTS[serviceFilter]] : [...ACCOUNT_DOCUMENTS];
+  const service = serviceFilter || "account";
+  return [{
+    service,
+    name: serviceFilter ? SERVICE_NAME[serviceFilter] || "Documents" : "Documents for your account",
+    status: "not_started",
+    qualification_status: "not_applied",
+    reason: "",
+    qualification_id: null,
+    documents: types.map((type) => known.get(type) ?? blankDocument(type)),
+  }];
+}
+
 export function documentsReadyForReview(services: OnboardingService[], qualifications: { service: string; status: string }[]): boolean {
   const applied = qualifications.filter((q) => q.status && q.status !== "not_applied");
   const types = applied.length ? [...new Set(applied.flatMap((q) => SERVICE_DOCUMENTS[q.service] ?? []))] : [...ACCOUNT_DOCUMENTS];
   const byType = new Map<string, string>();
-  for (const svc of services) for (const doc of svc.documents) if (!byType.has(doc.document_type)) byType.set(doc.document_type, doc.status);
+  for (const svc of services) for (const doc of svc.documents ?? []) if (doc?.document_type && !byType.has(doc.document_type)) byType.set(doc.document_type, doc.status);
   return types.every((type) => {
     const status = byType.get(type);
     return status === "pending" || status === "approved";

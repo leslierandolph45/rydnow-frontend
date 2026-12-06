@@ -97,6 +97,9 @@ export function errorMessage(e: unknown): string {
       }
     }
     if (e.status >= 500) return "Rydnow is having a problem right now. Please try again in a moment.";
+    if (e.status === 401) return "Please sign in again, then try the upload.";
+    if (e.status === 413) return "That file is too large. Maximum size is 5 MB.";
+    if (e.status === 415 || e.code === "file_type_invalid") return "That file type is not supported. Use a JPG, PNG, or PDF.";
     return e.message;
   }
   if (e instanceof Error) return e.message;
