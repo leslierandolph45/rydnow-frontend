@@ -2,10 +2,11 @@
 
 import { Camera } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useAction, useAuth, useQuery } from "@/components/providers";
-import { Badge, Button, Card, ErrorState, Field, Input, Section, Select, Skeleton, TopBar } from "@/components/ui";
-import { api } from "@/lib/api";
-import { initials, prettyPhone } from "@/lib/format";
+import { useAction, useAuth, useQuery, useToast } from "@/components/providers";
+import { Badge, Button, Card, ErrorState, Field, Input, Notice, Section, Select, Skeleton, TopBar } from "@/components/ui";
+import { api, errorMessage } from "@/lib/api";
+import { prepareDocumentFile } from "@/lib/documents";
+import { initials, normalisePhone, prettyPhone } from "@/lib/format";
 import { LANGUAGES } from "@/lib/i18n";
 import type { RiderProfile } from "@/lib/types";
 
@@ -28,6 +29,7 @@ const FIELDS: { key: keyof RiderProfile; label: string; type?: string; group: st
 
 export default function RiderProfilePage() {
   const { refreshMe } = useAuth();
+  const toast = useToast();
   const q = useQuery(() => api.profile.get() as Promise<RiderProfile>, []);
   const { busy, run } = useAction();
   const [f, setF] = useState<Record<string, string>>({});
@@ -41,13 +43,51 @@ export default function RiderProfilePage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setF(x);
   }, [q.data]);
-  async function save() {
+  useEffect(() => {
+    if (!q.data || window.location.hash !== "#emergency") return;
+    document.getElementById("emergency")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [q.data]);
+  function bodyFromForm(): Record<string, unknown> {
     const body: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(f)) body[k] = k === "motorbike_year" ? (v ? Number(v) : null) : (k.endsWith("_date") || k === "date_of_birth") && !v ? null : v;
-    const r = await run("save", () => api.profile.update(body), "Profile saved");
+    for (const [k, v] of Object.entries(f)) {
+      if (k === "emergency_contact_phone") {
+        body[k] = v ? normalisePhone(v) || v : "";
+        continue;
+      }
+      body[k] = k === "motorbike_year" ? (v ? Number(v) : null) : (k.endsWith("_date") || k === "date_of_birth") && !v ? null : v;
+    }
+    return body;
+  }
+  async function save() {
+    const phone = f.emergency_contact_phone?.trim();
+    if (phone && !normalisePhone(phone)) return toast("error", "Enter a Ghana phone number for your emergency contact.");
+    const r = await run("save", () => api.profile.update(bodyFromForm()), "Profile saved");
     if (r) {
       q.setData(r as RiderProfile);
       void refreshMe();
+    }
+  }
+  async function saveEmergency() {
+    const phone = normalisePhone(f.emergency_contact_phone || "");
+    if (!f.emergency_contact_name?.trim() || !phone) return toast("error", "Add a name and a Ghana phone number.");
+    const r = await run("emergency", () => api.profile.update({
+      emergency_contact_name: f.emergency_contact_name.trim(),
+      emergency_contact_phone: phone,
+      emergency_contact_relationship: (f.emergency_contact_relationship || "").trim(),
+    }), "Emergency contact saved");
+    if (r) {
+      q.setData(r as RiderProfile);
+      void refreshMe();
+    }
+  }
+  async function uploadPhoto(file: File) {
+    try {
+      const prepared = await prepareDocumentFile(file);
+      if (prepared.type === "application/pdf") return toast("error", "Please choose a photo, not a PDF.");
+      const r = await run("photo", () => api.profile.photo(prepared), "Photo updated");
+      if (r) q.setData(r);
+    } catch (e) {
+      toast("error", e instanceof Error ? e.message : errorMessage(e));
     }
   }
   const p = q.data;
@@ -73,7 +113,7 @@ export default function RiderProfilePage() {
                 <Camera className="h-4 w-4" />
               </span>
             </button>
-            <input ref={photo} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && void run("photo", () => api.profile.photo(e.target.files![0]), "Photo updated").then((r) => r && q.setData(r))} />
+            <input ref={photo} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" capture="user" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void uploadPhoto(file); }} />
             <div className="flex-1">
               <p className="text-lg font-bold">{p.full_name}</p>
               <p className="text-sm text-muted">
@@ -88,6 +128,7 @@ export default function RiderProfilePage() {
             </div>
           </Card>
           {p.profile_missing_fields.length > 0 && <p className="mt-2 text-sm text-muted">Still needed: {p.profile_missing_fields.map((x) => x.replace(/_/g, " ")).join(", ")}.</p>}
+          {p.profile_missing_fields.includes("profile_photo") && <Notice tone="gold" className="mt-3">Add a clear profile photo. Your checklist stays incomplete until the photo is saved.</Notice>}
           {groups.map((g) => (
             <Section key={g} title={g} className="mt-5">
               <Card className="space-y-3" id={g === "Emergency contact" ? "emergency" : undefined}>
@@ -100,7 +141,7 @@ export default function RiderProfilePage() {
                   <div className="grid grid-cols-2 gap-3">
                     <Field label="Gender" htmlFor="gender">
                       <Select id="gender" value={f.gender ?? ""} onChange={(e) => setF((s) => ({ ...s, gender: e.target.value }))}>
-                        <option value="">Prefer not to say</option>
+                        <option value="">Select gender</option>
                         <option value="male">Male</option>
                         <option value="female">Female</option>
                         <option value="other">Other</option>
@@ -116,6 +157,14 @@ export default function RiderProfilePage() {
                       </Select>
                     </Field>
                   </div>
+                )}
+                {g === "Emergency contact" && (
+                  <>
+                    <p className="text-sm text-muted">We call this person if you need help on a trip. Saving the name and phone completes that checklist step.</p>
+                    <Button block onClick={() => void saveEmergency()} loading={busy === "emergency"}>
+                      Save emergency contact
+                    </Button>
+                  </>
                 )}
               </Card>
             </Section>
