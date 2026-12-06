@@ -6,10 +6,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAction, useAuth, useConfig, useLocation, useQuery, useToast } from "@/components/providers";
 import { Badge, Button, Card, Countdown, Notice, ServiceIcon, Skeleton } from "@/components/ui";
-import { api, errorMessage } from "@/lib/api";
+import { api, ApiError, errorMessage } from "@/lib/api";
 import { money, PAYMENT_LABEL, service } from "@/lib/format";
 import { useT } from "@/lib/i18n";
-import { ACTION_HREF, ACTION_LABEL } from "@/lib/rider";
+import { ACTION_HREF, ACTION_LABEL, actionForCode } from "@/lib/rider";
+import { isStepDone, serviceTripReason } from "@/lib/rider-onboarding";
 import type { Offer } from "@/lib/types";
 
 function OfferCard({ offer, total, onAccept, onDecline, busy }: { offer: Offer; total: number; onAccept: () => void; onDecline: () => void; busy: string | null }) {
@@ -86,12 +87,13 @@ export default function RiderHome() {
   const { busy, run } = useAction();
   const status = useQuery(() => api.rider.status(), [], { pollMs: 20000 });
   const online = !!status.data?.is_online;
-  const { pos, denied } = useLocation(online);
+  const { pos, denied: locationDenied } = useLocation(online);
   const offers = useQuery(() => api.rider.offers(), [], { pollMs: 3000, enabled: online });
   const jobs = useQuery(() => api.rider.jobs(), [], { pollMs: 10000 });
   const today = useQuery(() => api.rider.earnings("day"), []);
   const news = useQuery(() => api.rider.announcements(), []);
   const [hidden, setHidden] = useState<number[]>([]);
+  const [blocked, setBlocked] = useState<{ message: string; code: string } | null>(null);
   const offer = offers.data?.find((o) => !hidden.includes(o.id) && o.seconds_left > 0) ?? null;
   const selfieRef = useRef<HTMLInputElement>(null);
   const name = (me?.rider_profile?.full_name || "").split(" ")[0];
@@ -123,14 +125,31 @@ export default function RiderHome() {
         selfieRef.current?.click();
         return;
       }
-      const r = await run("toggle", () => api.rider.goOnline(pos?.lat, pos?.lng), "You're online — jobs will appear here");
-      if (r) status.reload();
+      const r = await run("toggle", async () => {
+        try {
+          return await api.rider.goOnline(pos?.lat, pos?.lng);
+        } catch (e) {
+          setBlocked({ message: errorMessage(e), code: e instanceof ApiError ? e.code : "" });
+          throw e;
+        }
+      }, "You're online — jobs will appear here");
+      if (r) {
+        setBlocked(null);
+        status.reload();
+      }
     }
   }, [s, online, run, pos, status, toast]);
 
   async function accept() {
     if (!offer) return;
-    const b = await run("accept", () => api.rider.accept(offer.id), "Job accepted");
+    const b = await run("accept", async () => {
+      try {
+        return await api.rider.accept(offer.id);
+      } catch (e) {
+        setBlocked({ message: errorMessage(e), code: e instanceof ApiError ? e.code : "" });
+        throw e;
+      }
+    }, "Job accepted");
     if (b) router.push(`/rider/job/${b.id}`);
     else {
       setHidden((h) => [...h, offer.id]);
@@ -154,7 +173,14 @@ export default function RiderHome() {
   }
 
   const blockers = (s?.readiness.blockers ?? []).filter((b) => b.code !== "offline" && b.code !== "busy");
-  const canGo = !!s?.readiness.can_go_online && (s?.wallet.eligible ?? false);
+  const services = s?.onboarding.services ?? [];
+  const serviceStep = s?.onboarding.steps.find((st) => st.key === "service");
+  const serviceApproved = services.some((sv) => sv.qualification_status === "approved" || sv.status === "approved") || (!services.length && (!serviceStep || isStepDone(serviceStep)));
+  const extra = (s?.onboarding.blockers ?? [])
+    .filter((b) => b.code !== "offline" && b.code !== "busy" && !blockers.some((x) => x.code === b.code))
+    .map((b) => ({ code: b.code, message: b.message, action: b.action || actionForCode(b.code) }));
+  const shown = [...blockers, ...extra];
+  const canGo = !!s?.readiness.can_go_online && (s?.wallet.eligible ?? false) && serviceApproved;
 
   return (
     <div className="space-y-4 pt-3">
@@ -191,6 +217,7 @@ export default function RiderHome() {
             <Power className="h-9 w-9" />
             {online ? t("rider.goOffline") : t("rider.goOnline")}
           </button>
+          {!online && !canGo && (blocked || shown[0]) && <p className="mt-4 text-center text-sm text-white/90">{blocked?.message || shown[0]?.message}</p>}
           <div className="mt-5 grid grid-cols-3 gap-2 text-center text-sm">
             <div>
               <p className="text-xl font-extrabold">{money(today.data?.net_earnings ?? "0")}</p>
@@ -210,7 +237,18 @@ export default function RiderHome() {
         <Notice tone="red">{status.error}</Notice>
       )}
 
-      {online && denied && <Notice tone="gold" icon={<MapPin className="h-5 w-5" />}>Turn on location so customers nearby can find you.</Notice>}
+      {online && locationDenied && <Notice tone="gold" icon={<MapPin className="h-5 w-5" />}>Turn on location so customers nearby can find you.</Notice>}
+
+      {blocked && (
+        <Notice tone="red">
+          {blocked.message}{" "}
+          {ACTION_HREF[actionForCode(blocked.code)] && (
+            <Link href={ACTION_HREF[actionForCode(blocked.code)]} className="font-bold underline">
+              {ACTION_LABEL[actionForCode(blocked.code)] ?? "Fix this"}
+            </Link>
+          )}
+        </Notice>
+      )}
 
       {s?.selfie_required && (
         <Card className="flex items-center gap-3 ring-2 ring-gold-300">
@@ -237,11 +275,11 @@ export default function RiderHome() {
         </Link>
       )}
 
-      {blockers.length > 0 && (
+      {shown.length > 0 && (
         <Card className="space-y-2">
           <p className="font-bold text-ink">To start getting jobs</p>
           <ul className="space-y-2">
-            {blockers.map((b) => (
+            {shown.map((b) => (
               <li key={b.code} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" />
                 <span className="flex-1 text-sm">{b.message}</span>
@@ -254,6 +292,26 @@ export default function RiderHome() {
             ))}
           </ul>
           {s && !s.wallet.eligible && <p className="text-xs text-muted" data-testid="wallet-low">Your wallet is {money(s.wallet.balance)}. You need at least {money(s.wallet.required_deposit || config?.rider.min_job_deposit)} in it to receive jobs, and the Rydnow fee from cash trips is taken from it. Top up to get jobs again. It stays yours.</p>}
+        </Card>
+      )}
+
+      {services.length > 0 && (
+        <Card className="space-y-2">
+          <p className="font-bold text-ink">Trips you can receive</p>
+          {!serviceApproved && <p className="text-sm text-red-700">You can't go online or receive trips until a service is approved.</p>}
+          <ul className="space-y-2">
+            {services.map((sv) => {
+              const why = serviceTripReason(sv);
+              const approved = sv.qualification_status === "approved" || sv.status === "approved";
+              return (
+                <li key={sv.service} className="rounded-2xl bg-surface p-3">
+                  <p className="text-sm font-semibold">{sv.name} · {approved ? "Approved" : sv.qualification_status === "pending" ? "Waiting for approval" : sv.qualification_status === "not_applied" ? "Not applied" : "Not approved"}</p>
+                  {why && <p className="text-xs text-muted">{why}</p>}
+                </li>
+              );
+            })}
+          </ul>
+          <Link href="/rider/onboarding?step=service" className="inline-flex text-sm font-bold text-brand-700">Review services</Link>
         </Card>
       )}
       {(s?.readiness.warnings.length ?? 0) > 0 && (
