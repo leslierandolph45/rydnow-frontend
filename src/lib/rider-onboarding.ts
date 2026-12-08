@@ -7,7 +7,7 @@ export const BIKE_DOCS = ["licence_front", "licence_back", "insurance", "roadwor
 export const SERVICE_DOCUMENTS: Record<string, readonly string[]> = {
   okada: [...IDENTITY_DOCS, ...BIKE_DOCS],
   parcel: [...IDENTITY_DOCS, ...BIKE_DOCS],
-  "waste-bin": [...IDENTITY_DOCS, "proof_of_address", "waste_permit", "licence_front"],
+  "waste-bin": [...IDENTITY_DOCS, "proof_of_address", "licence_front"],
 };
 export const ACCOUNT_DOCUMENTS = ["ghana_card_front", "ghana_card_back", "selfie", "licence_front", "insurance", "roadworthy", "bike_photo"] as const;
 export const EXPIRY_DOCUMENTS = new Set(["licence_front", "insurance", "roadworthy"]);
