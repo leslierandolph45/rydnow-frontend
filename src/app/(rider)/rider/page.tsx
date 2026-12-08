@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAction, useAuth, useConfig, useLocation, useQuery, useToast } from "@/components/providers";
+import { ProofCapture } from "@/components/ProofCapture";
 import { Badge, Button, Card, Countdown, Notice, ServiceIcon, Skeleton } from "@/components/ui";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { money, PAYMENT_LABEL, service } from "@/lib/format";
@@ -12,6 +13,7 @@ import { useT } from "@/lib/i18n";
 import { ACTION_HREF, ACTION_LABEL, actionForCode } from "@/lib/rider";
 import { isStepDone, serviceTripReason } from "@/lib/rider-onboarding";
 import type { Offer } from "@/lib/types";
+import { collectedJobCount, normaliseTripStatus, offersPaused, tripLocksShift, wasteDescriptionOf } from "@/lib/waste";
 
 function OfferCard({ offer, total, onAccept, onDecline, busy }: { offer: Offer; total: number; onAccept: () => void; onDecline: () => void; busy: string | null }) {
   const { t } = useT();
@@ -64,6 +66,12 @@ function OfferCard({ offer, total, onAccept, onDecline, busy }: { offer: Offer; 
         </ol>
         {offer.stops?.length ? <Badge tone="blue" className="mr-2 mt-3">{offer.stops.length} stop{offer.stops.length > 1 ? "s" : ""} on the way</Badge> : null}
         {offer.service_type === "parcel" && offer.details?.size ? <Badge tone="gold" className="mt-3">Parcel size: {String(offer.details.size)}</Badge> : null}
+        {offer.service_type === "waste-bin" && wasteDescriptionOf(offer) ? (
+          <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm">
+            <span className="font-semibold">Waste: </span>
+            {wasteDescriptionOf(offer)}
+          </p>
+        ) : null}
         {offer.service_type === "waste-bin" && offer.details?.bin_count ? <Badge tone="green" className="mt-3">{String(offer.details.bin_count)} bin(s)</Badge> : null}
         <div className="mt-5 grid grid-cols-[1fr_2fr] gap-2">
           <Button variant="secondary" size="lg" onClick={onDecline} loading={busy === "decline"} disabled={!!busy}>
@@ -90,6 +98,12 @@ export default function RiderHome() {
   const { pos, denied: locationDenied } = useLocation(online);
   const offers = useQuery(() => api.rider.offers(), [], { pollMs: 3000, enabled: online });
   const jobs = useQuery(() => api.rider.jobs(), [], { pollMs: 10000 });
+  const tripQ = useQuery(() => api.rider.wasteTrip(), [], { pollMs: 8000 });
+  const wasteTrip = tripQ.data ?? null;
+  const tripStatus = normaliseTripStatus(wasteTrip?.status);
+  const paused = offersPaused(wasteTrip);
+  const shiftLocked = tripLocksShift(wasteTrip);
+  const loadedCount = collectedJobCount(wasteTrip);
   const today = useQuery(() => api.rider.earnings("day"), []);
   const news = useQuery(() => api.rider.announcements(), []);
   const [hidden, setHidden] = useState<number[]>([]);
@@ -98,7 +112,7 @@ export default function RiderHome() {
   const selfieRef = useRef<HTMLInputElement>(null);
   const name = (me?.rider_profile?.full_name || "").split(" ")[0];
   const s = status.data;
-  const active = jobs.data?.[0];
+  const active = jobs.data?.find((job) => ["accepted", "en-route", "arrived"].includes(job.status));
 
   // Share location while online (every 15 s).
   const posRef = useRef(pos);
@@ -116,6 +130,10 @@ export default function RiderHome() {
   const toggle = useCallback(async () => {
     if (!s) return;
     if (online) {
+      if (shiftLocked) {
+        toast("error", "You still have waste on the tricycle. Submit the disposal photo before you end your shift.");
+        return;
+      }
       const r = await run("toggle", () => api.rider.goOffline(), "You're offline");
       if (r) status.reload();
     } else {
@@ -138,10 +156,15 @@ export default function RiderHome() {
         status.reload();
       }
     }
-  }, [s, online, run, pos, status, toast]);
+  }, [s, online, run, pos, status, toast, shiftLocked]);
 
   async function accept() {
     if (!offer) return;
+    if (paused) {
+      setBlocked({ message: "You are en route to disposal — new jobs are currently paused.", code: "collector_disposal_pending" });
+      toast("error", "You are en route to disposal — new jobs are currently paused.");
+      return;
+    }
     const b = await run("accept", async () => {
       try {
         return await api.rider.accept(offer.id);
@@ -238,6 +261,55 @@ export default function RiderHome() {
       )}
 
       {online && locationDenied && <Notice tone="gold" icon={<MapPin className="h-5 w-5" />}>Turn on location so customers nearby can find you.</Notice>}
+
+      {wasteTrip && tripStatus !== "complete" && (loadedCount > 0 || paused) && (
+        <Card className="space-y-3" data-testid="waste-trip">
+          {paused ? (
+            <Notice tone="gold">
+              {wasteTrip.message
+                ? wasteTrip.message
+                : tripStatus === "under_review"
+                  ? "Your disposal photo is with the office. New jobs stay paused until it is approved."
+                  : tripStatus === "rejected"
+                    ? "The office needs another disposal photo. New jobs stay paused until it is accepted."
+                    : "You are en route to disposal — new jobs are currently paused."}
+            </Notice>
+          ) : (
+            <p className="text-sm text-muted">{loadedCount} pickup{loadedCount === 1 ? "" : "s"} on the tricycle. You can still accept another waste job if you have space.</p>
+          )}
+          {wasteTrip.review_note ? <p className="text-sm">Office note: {wasteTrip.review_note}</p> : null}
+          {!paused && loadedCount > 0 && (tripStatus === "open" || tripStatus === "loading") && (
+            <Button
+              block
+              size="lg"
+              variant="gold"
+              data-testid="tricycle-full"
+              loading={busy === "depart"}
+              onClick={() =>
+                void run("depart", () => api.rider.markTripFull(), "Heading to disposal. New jobs are paused.").then((r) => {
+                  if (r) tripQ.setData(r);
+                })
+              }
+            >
+              Tricycle Full — Going to Disposal
+            </Button>
+          )}
+          {(tripStatus === "en_route_to_disposal" || tripStatus === "rejected") && (
+            <ProofCapture
+              testId="disposal-proof"
+              title="Photo of the waste being unloaded"
+              hint="Take it at the disposal site. We attach your location and the time, and you stay paused until this is verified."
+              submitLabel="Submit disposal photo"
+              onSubmit={async (shot, onProgress) => {
+                const next = await api.rider.disposalProof(shot, onProgress);
+                tripQ.setData(next);
+                const done = normaliseTripStatus(next.status) === "complete";
+                toast(done ? "success" : "info", done ? "Disposal verified. You can take new jobs." : "Photo sent. The office will review it before new jobs resume.");
+              }}
+            />
+          )}
+        </Card>
+      )}
 
       {blocked && (
         <Notice tone="red">
@@ -353,7 +425,7 @@ export default function RiderHome() {
         </Link>
       )}
 
-      {offer && <OfferCard offer={offer} total={config?.rider.offer_ttl_seconds ?? 45} onAccept={() => void accept()} onDecline={() => void decline()} busy={busy === "accept" || busy === "decline" ? busy : null} />}
+      {offer && !paused && <OfferCard offer={offer} total={config?.rider.offer_ttl_seconds ?? 45} onAccept={() => void accept()} onDecline={() => void decline()} busy={busy === "accept" || busy === "decline" ? busy : null} />}
     </div>
   );
 }

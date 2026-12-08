@@ -16,6 +16,26 @@ export function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
+/** Fetch a proof photo with the signed-in token. Proof URLs are API paths, never a public file host. */
+export async function fetchAuthedBlob(photoUrl: string): Promise<Blob> {
+  if (!photoUrl) throw new ApiError(404, "Photo not found.");
+  if (/^(data:|blob:)/i.test(photoUrl)) {
+    const res = await fetch(photoUrl);
+    return res.blob();
+  }
+  let path = photoUrl;
+  if (/^https?:/i.test(path)) {
+    try {
+      path = new URL(path).pathname;
+    } catch {
+      /* keep the original string */
+    }
+  }
+  path = path.replace(/^\/api/, "");
+  if (!path.startsWith("/")) path = `/${path}`;
+  return request<Blob>("GET", path, { raw: true });
+}
+
 /** Media paths ("/media/...") returned by Django, made absolute when the API is on another origin. */
 export function mediaUrl(src: string | null | undefined): string {
   if (!src) return "";
@@ -79,6 +99,12 @@ const FRIENDLY: Record<string, string> = {
   invalid_pin: "That PIN is not right. Please try again.",
   pin_locked: "Too many wrong PINs. Please wait a little and try again.",
   security_cooldown: "For your safety, payouts pause for a while after a PIN or payout account change.",
+  collector_disposal_pending: "You are en route to disposal — new jobs are currently paused.",
+  gps_required: "Turn on location. This photo needs a GPS fix before it can be sent.",
+  waste_description_required: "Describe the waste so we can price the pickup.",
+  waste_description_invalid: "Keep the waste description under 500 characters.",
+  pickup_address_required: "Add the address where we should collect the waste.",
+  nothing_collected: "Load at least one pickup before you head to disposal.",
 };
 
 export function errorMessage(e: unknown): string {
@@ -186,6 +212,16 @@ const upload = <R>(p: string, form: FormData, method = "POST", query?: Query) =>
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function proofForm(b: { photo: File; latitude: number; longitude: number; accuracy_m?: number | null; captured_at: string }) {
+  const f = new FormData();
+  f.append("photo", b.photo);
+  f.append("latitude", String(b.latitude));
+  f.append("longitude", String(b.longitude));
+  if (b.accuracy_m != null && Number.isFinite(b.accuracy_m)) f.append("accuracy_m", String(Math.round(b.accuracy_m)));
+  f.append("captured_at", b.captured_at);
+  return f;
 }
 
 /** Multipart upload that reports 0–100 while the file is leaving the phone. */
@@ -416,6 +452,25 @@ export const api = {
     },
     goOnline: (lat?: number, lng?: number) => post<{ is_online: boolean; online_since: string | null }>("/rider/go-online/", lat != null && lng != null ? { lat, lng } : {}),
     goOffline: () => post<{ is_online: boolean }>("/rider/go-offline/"),
+    wasteTrip: async () => {
+      try {
+        return await get<T.WasteTrip>("/rider/trips/current/");
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 404 || e.code === "no_open_trip")) return null;
+        throw e;
+      }
+    },
+    /** Photo of waste going onto the tricycle. The job becomes collected. */
+    loadingProof: (
+      id: string,
+      b: { photo: File; latitude: number; longitude: number; accuracy_m?: number | null; captured_at: string },
+      onProgress?: (pct: number) => void,
+    ) => uploadWithProgress<T.WasteTrip>(`/rider/jobs/${id}/loading-proof/`, proofForm(b), onProgress),
+    markTripFull: () => post<T.WasteTrip>("/rider/trips/current/full/"),
+    disposalProof: (
+      b: { photo: File; latitude: number; longitude: number; accuracy_m?: number | null; captured_at: string },
+      onProgress?: (pct: number) => void,
+    ) => uploadWithProgress<T.WasteTrip>("/rider/trips/current/disposal-proof/", proofForm(b), onProgress),
     ping: (b: { lat: number; lng: number; booking_id?: string; speed_kmh?: number; heading?: number }) => post<Record<string, unknown>>("/rider/location/", b),
     offers: () => get<T.Offer[]>("/rider/offers/"),
     accept: (id: number) => post<T.Booking>(`/rider/offers/${id}/accept/`),

@@ -50,9 +50,9 @@ async function loadImage(file: File): Promise<HTMLImageElement> {
 }
 
 /** Shrink a large photo to a JPEG under the upload limit. PDFs are left unchanged. */
-export async function compressImageFile(file: File, maxBytes = MAX_DOCUMENT_BYTES): Promise<File> {
+export async function compressImageFile(file: File, maxBytes = MAX_DOCUMENT_BYTES, tooLarge = "File too large. Maximum size is 5 MB."): Promise<File> {
   if (typeof document === "undefined") {
-    if (file.size > maxBytes) throw new Error("File too large. Maximum size is 5 MB.");
+    if (file.size > maxBytes) throw new Error(tooLarge);
     return file;
   }
   const img = await loadImage(file);
@@ -75,7 +75,7 @@ export async function compressImageFile(file: File, maxBytes = MAX_DOCUMENT_BYTE
     edge = Math.round(edge * 0.75);
     quality = Math.max(0.5, quality - 0.1);
   }
-  if (!blob || blob.size > maxBytes) throw new Error("File too large. Maximum size is 5 MB.");
+  if (!blob || blob.size > maxBytes) throw new Error(tooLarge);
   const base = (file.name || "photo").replace(/\.[^.]+$/, "") || "photo";
   return new File([blob], `${base}.jpg`, { type: "image/jpeg", lastModified: Date.now() });
 }

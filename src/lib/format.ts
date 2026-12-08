@@ -49,21 +49,24 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   accepted: { label: "Rider on the way", tone: "blue" },
   "en-route": { label: "Rider on the way", tone: "blue" },
   arrived: { label: "Rider has arrived", tone: "blue" },
+  collected: { label: "Collected", tone: "green" },
   completed: { label: "Completed", tone: "green" },
   cancelled: { label: "Cancelled", tone: "grey" },
   failed: { label: "No rider found", tone: "red" },
 };
 export type Tone = "green" | "blue" | "gold" | "red" | "grey";
 export function statusLabel(s: BookingStatus | string, opts: { started?: boolean } = {}) {
-  if (s === "arrived" && opts.started) return "On the trip";
-  return STATUS[s]?.label ?? s.replace(/_/g, " ");
+  const key = s.toLowerCase();
+  if (key === "arrived" && opts.started) return "On the trip";
+  if (key === "collected") return "Collected";
+  return STATUS[key]?.label ?? s.replace(/_/g, " ");
 }
 export function statusTone(s: string): Tone {
-  return STATUS[s]?.tone ?? "grey";
+  return STATUS[s.toLowerCase()]?.tone ?? "grey";
 }
-export const ACTIVE: BookingStatus[] = ["pending", "accepted", "en-route", "arrived"];
+export const ACTIVE: BookingStatus[] = ["pending", "accepted", "en-route", "arrived", "collected"];
 export function isActive(s: string) {
-  return (ACTIVE as string[]).includes(s);
+  return (ACTIVE as string[]).includes(s.toLowerCase());
 }
 
 export const PAYMENT_LABEL: Record<string, string> = { cash: "Cash", momo: "Mobile Money", mobile_money: "Mobile Money", card: "Card", wallet: "Rydnow wallet" };

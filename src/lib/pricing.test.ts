@@ -35,11 +35,12 @@ function sampleQuote(patch: Partial<PriceQuote> = {}): PriceQuote {
 }
 
 describe("quote request", () => {
-  it("waits for pickup and drop-off, and for weight or bags", () => {
+  it("waits for pickup and drop-off, parcel weight, or a waste description", () => {
     assert.equal(buildQuoteRequest({ service: "okada", pickup: null, dropoff }), null);
     assert.equal(buildQuoteRequest({ service: "okada", pickup, dropoff: { lat: null, lng: null } }), null);
     assert.equal(buildQuoteRequest({ service: "parcel", pickup, dropoff, weightKg: null }), null);
-    assert.equal(buildQuoteRequest({ service: "waste-bin", pickup, dropoff, bags: 0 }), null);
+    assert.equal(buildQuoteRequest({ service: "waste-bin", pickup, wasteDescription: "no" }), null);
+    assert.equal(buildQuoteRequest({ service: "waste-bin", pickup: null, wasteDescription: "Household waste" }), null);
   });
 
   it("sends the contract body and no price fields", () => {
@@ -47,8 +48,24 @@ describe("quote request", () => {
     assert.deepEqual(okada, { service_type: "okada", pickup, dropoff });
     const parcel = buildQuoteRequest({ service: "parcel", pickup, dropoff, weightKg: 2.5 });
     assert.deepEqual(parcel, { service_type: "parcel", pickup, dropoff, weight_kg: 2.5 });
-    const waste = buildQuoteRequest({ service: "waste-bin", pickup, dropoff, bags: 3 });
-    assert.deepEqual(waste, { service_type: "waste", pickup, dropoff, bags: 3 });
+    const waste = buildQuoteRequest({
+      service: "waste-bin",
+      pickup: { ...pickup, address: "East Legon, Boundary Rd" },
+      dropoff,
+      wasteDescription: "  Plastic bottles  ",
+      wasteCategory: "plastic_recyclables",
+      promoCode: "RYDE15",
+    });
+    assert.deepEqual(waste, {
+      service_type: "waste",
+      pickup: { ...pickup, address: "East Legon, Boundary Rd" },
+      waste_description: "Plastic bottles",
+      waste_category: "plastic_recyclables",
+      promo_code: "RYDE15",
+    });
+    assert.equal(Object.hasOwn(waste ?? {}, "dropoff"), false);
+    const inferred = buildQuoteRequest({ service: "waste-bin", pickup, wasteDescription: "Household waste by the gate" });
+    assert.deepEqual(inferred, { service_type: "waste", pickup, waste_description: "Household waste by the gate" });
     for (const body of [okada, parcel, waste]) {
       const keys = Object.keys(body ?? {});
       for (const banned of ["price", "fare", "amount", "total", "total_fare", "base_fare"]) {

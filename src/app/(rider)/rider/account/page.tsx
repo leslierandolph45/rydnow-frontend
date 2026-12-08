@@ -101,7 +101,14 @@ export default function RiderAccount() {
           onClick={async () => {
             const r = await confirm({ title: "Sign out?", body: "Go offline first if you're still online.", confirmLabel: t("common.signOut") });
             if (r.ok) {
-              await api.rider.goOffline().catch(() => {});
+              try {
+                await api.rider.goOffline();
+              } catch (e) {
+                if (e instanceof ApiError && e.code === "collector_disposal_pending") {
+                  toast("error", errorMessage(e));
+                  return;
+                }
+              }
               logout();
             }
           }}

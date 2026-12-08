@@ -32,6 +32,7 @@ function stopIcon(n: number, done: boolean) {
   });
 }
 const DROPOFF = pin("#F5B000", "Drop-off");
+const DISPOSAL = pin("#0f8a5f", "Disposal");
 function riderIcon(heading = 0) {
   return L.divIcon({
     className: "",
@@ -95,6 +96,8 @@ export type MapProps = {
   height?: number | string;
   pickup?: MaybeLL;
   dropoff?: MaybeLL;
+  /** Where the waste was disposed. Drawn in green, separate from a ride drop-off. */
+  disposal?: MaybeLL;
   /** Intermediate stops, in order. `done` shows a green tick. */
   stops?: ({ lat: number | null; lng: number | null; done?: boolean } | null)[];
   rider?: (LL & { heading?: number }) | null;
@@ -106,11 +109,13 @@ export type MapProps = {
   interactive?: boolean;
 };
 
-export default function MapView({ height = 280, pickup: rawPickup, dropoff: rawDropoff, stops: rawStops, rider, me, heat, picker, fit = true, className = "", interactive = true }: MapProps) {
+export default function MapView({ height = 280, pickup: rawPickup, dropoff: rawDropoff, disposal: rawDisposal, stops: rawStops, rider, me, heat, picker, fit = true, className = "", interactive = true }: MapProps) {
   const pickup = ok(rawPickup);
   const dropoff = ok(rawDropoff);
+  const disposal = ok(rawDisposal);
   const pk = pickup ? `${pickup.lat},${pickup.lng}` : "";
   const dk = dropoff ? `${dropoff.lat},${dropoff.lng}` : "";
+  const dispK = disposal ? `${disposal.lat},${disposal.lng}` : "";
   const stops = (rawStops ?? []).map((s) => (ok(s) ? { ...ok(s)!, done: !!s?.done } : null)).filter((s): s is LL & { done: boolean } => !!s);
   const sk = stops.map((s) => `${s.lat},${s.lng}`).join("|");
   const route: [number, number][] = [pickup, ...stops, dropoff].filter((p): p is LL => !!p).map((p) => [p.lat, p.lng]);
@@ -119,12 +124,13 @@ export default function MapView({ height = 280, pickup: rawPickup, dropoff: rawD
     if (pickup) pts.push(pickup);
     stops.forEach((s) => pts.push(s));
     if (dropoff) pts.push(dropoff);
+    if (disposal) pts.push(disposal);
     if (rider) pts.push(rider);
     if (!pts.length && heat?.length) heat.forEach((h) => pts.push(h));
     if (!pts.length && me) pts.push(me);
     return pts;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pk, dk, sk, rider, heat, me]);
+  }, [pk, dk, dispK, sk, rider, heat, me]);
   const start = picker?.initial ?? pickup ?? me ?? { lat: ACCRA[0], lng: ACCRA[1] };
   const max = heat?.reduce((a, h) => Math.max(a, h.count), 1) ?? 1;
   return (
@@ -151,6 +157,7 @@ export default function MapView({ height = 280, pickup: rawPickup, dropoff: rawD
         ))}
         {pickup && !picker && <Marker position={[pickup.lat, pickup.lng]} icon={PICKUP} keyboard={false} />}
         {dropoff && <Marker position={[dropoff.lat, dropoff.lng]} icon={DROPOFF} keyboard={false} />}
+        {disposal && <Marker position={[disposal.lat, disposal.lng]} icon={DISPOSAL} keyboard={false} />}
         {rider && <Marker position={[rider.lat, rider.lng]} icon={riderIcon(rider.heading)} keyboard={false} zIndexOffset={500} />}
         {me && !rider && <CircleMarker center={[me.lat, me.lng]} radius={8} pathOptions={{ color: "#fff", weight: 3, fillColor: "#1F48D6", fillOpacity: 1 }} />}
         {heat?.map((h, i) => (

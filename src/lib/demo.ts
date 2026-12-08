@@ -7,6 +7,7 @@ import { buildOnboarding, DOC_LABEL, missingProfileFields, SERVICE_DOCUMENTS, se
 import type { ProfileInput } from "./rider-onboarding";
 import { coordsFromOsmId, encodeOsmPlaceId } from "./place";
 import type * as T from "./types";
+import { disposalDecision, inferWasteCategory, isWasteCategory, normaliseWasteDescription, offersPaused, tripLocksShift, wasteDescriptionError } from "./waste";
 
 type Q = Record<string, string | number | boolean | undefined | null>;
 const KEY = "rydnow.demo.state.v1";
@@ -149,8 +150,10 @@ type State = {
   offersMade?: number;
   accounts?: DemoAccounts;
   quotes: StoredQuote[];
+  proofFiles: Record<string, string>;
+  wasteTrip: T.WasteTrip | null;
 };
-type StoredQuote = T.PriceQuote & { pickup: { lat: number; lng: number }; dropoff: { lat: number; lng: number } };
+type StoredQuote = T.PriceQuote & { pickup: { lat: number; lng: number }; dropoff?: { lat: number; lng: number } };
 
 function seedBooking(p: Partial<Bk> & { service_type: T.ServiceKey; status: T.BookingStatus; total: number; min: number }): Bk {
   const pickup = p.pickup ?? { address: "East Legon, A&C Mall", lat: 5.6355, lng: -0.1615, landmark: "A&C Mall car park", directions: "" };
@@ -200,6 +203,30 @@ function seedBooking(p: Partial<Bk> & { service_type: T.ServiceKey; status: T.Bo
   };
 }
 
+function withSeedDisposal(b: Bk): Bk {
+  if (b.service_type !== "waste-bin" || b.status !== "completed" || b.disposal_proof) return b;
+  b.waste_description = b.waste_description || "Household waste by the gate";
+  b.waste_category = b.waste_category || "household";
+  b.disposed_at = b.completed_at ?? null;
+  b.status_message = "Disposed";
+  b.disposal = { at: b.completed_at ?? null, latitude: 5.689, longitude: -0.057, site_name: "Kpone landfill", photo_url: DEMO_PHOTO };
+  b.disposal_proof = {
+    id: 7,
+    latitude: 5.689,
+    longitude: -0.057,
+    accuracy_m: 12,
+    captured_at: b.completed_at ?? null,
+    created_at: b.completed_at || iso(),
+    photo_url: DEMO_PHOTO,
+    flags: [],
+    matched_site: "Kpone landfill",
+    distance_to_nearest_pickup_m: 14000,
+    distance_to_site_m: 40,
+  };
+  b.disposal_proofs = b.disposal_proof ? [b.disposal_proof] : [];
+  return b;
+}
+
 function seed(): State {
   return {
     v: 1,
@@ -219,7 +246,7 @@ function seed(): State {
     bookings: [
       seedBooking({ service_type: "okada", status: "completed", total: 18.5, min: 60 * 26, customer_rating: 5, payment_method: "momo" }),
       seedBooking({ service_type: "parcel", status: "completed", total: 32, min: 60 * 50, customer_rating: 4, payment_method: "card", destination: { address: "Kaneshie Market", lat: 5.5662, lng: -0.2344 } }),
-      seedBooking({ service_type: "waste-bin", status: "completed", total: 30, min: 60 * 24 * 6, payment_method: "cash", details: { bin_count: 2, price_code: "bin-household" } }),
+      withSeedDisposal(seedBooking({ service_type: "waste-bin", status: "completed", total: 30, min: 60 * 24 * 6, payment_method: "cash", details: { waste_description: "Household waste by the gate", waste_category: "household" } })),
       seedBooking({ service_type: "okada", status: "cancelled", total: 12, min: 60 * 24 * 9, payment_method: "cash" }),
     ],
     riderJobs: [],
@@ -276,6 +303,8 @@ function seed(): State {
     seq: 1000,
     referralApplied: false,
     quotes: [],
+    proofFiles: {},
+    wasteTrip: null,
   };
 }
 
@@ -288,6 +317,9 @@ function load(): State {
     for (const b of mem.bookings) b.stops ??= [];
     for (const b of mem.riderJobs) b.stops ??= [];
     mem.quotes ??= [];
+    mem.proofFiles ??= {};
+    mem.wasteTrip ??= null;
+    for (const b of mem.bookings) b.disposal_proofs ??= b.disposal_proofs ?? [];
     mem.momoNumber ??= mem.riderProfile?.momo_number_masked || "";
     mem.quals ??= {};
     const storedQuals = mem.quals as Record<string, QualRec | string>;
@@ -327,7 +359,7 @@ function simulate(s: State) {
     else if (age < 8) b.status = "accepted";
     else if (age < 70) b.status = "en-route";
     else b.status = "arrived";
-    if (age > 85) b.trip_started = true;
+    if (b.service_type !== "waste-bin" && age > 85) b.trip_started = true;
     if (b.status !== "pending" && !b.rider_info) {
       b.rider_id = 7;
       b.rider_info = { first_name: "Kofi", rider_code: "RYD-K0F1", plate_number: "M-24-GR 4471", bike: "Red Haojue HJ125", rating: 4.9, completed_trips: 1284, photo_url: null };
@@ -372,7 +404,8 @@ function simulate(s: State) {
     b.free_cancellation_until = b.status === "pending" || b.status === "accepted" ? iso(b._created + CONFIG.cancellation.free_window_minutes * 60000) : null;
   }
   // rider offers
-  if (s.riderOnline && !s.riderJobs.some((j) => ["accepted", "en-route", "arrived"].includes(j.status))) {
+  if (offersPaused(s.wasteTrip)) s.offer = null;
+  else if (s.riderOnline && !s.riderJobs.some((j) => ["accepted", "en-route", "arrived"].includes(j.status))) {
     if (s.offer && t > new Date(s.offer.expires_at).getTime()) {
       s.offer = null;
       s.offerCooldown = t + 4000;
@@ -400,6 +433,93 @@ function strip<B extends Bk>(b: B): T.Booking {
   return rest;
 }
 
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [meta, payload] = dataUrl.split(",");
+  const mime = /data:(.*?);/.exec(meta || "")?.[1] || "image/jpeg";
+  const binary = atob(payload || "");
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+async function fileToDataUrl(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return `data:${file.type || "image/jpeg"};base64,${btoa(binary)}`;
+}
+
+function proofPhotoProblem(photo: unknown) {
+  if (!photo || typeof photo !== "object") fail(400, "Add a photo.", "photo_required");
+  const file = photo as File;
+  const name = String(file.name || "");
+  const type = String(file.type || "").toLowerCase();
+  if (/\.heic$|\.heif$/i.test(name) || type === "image/heic" || type === "image/heif") fail(415, "That photo is HEIC. Use the camera so it saves as a JPG.", "file_type_invalid");
+  if (file.size > 6 * 1024 * 1024) fail(413, "That photo is over 6 MB.");
+}
+
+function proofCoords(body: Record<string, unknown>) {
+  const latitude = Number(body.latitude);
+  const longitude = Number(body.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) fail(400, "Turn on location. This photo needs a GPS fix before it can be sent.", "gps_required");
+  const accuracy = body.accuracy_m == null || body.accuracy_m === "" ? null : Number(body.accuracy_m);
+  return { latitude, longitude, accuracy_m: accuracy != null && Number.isFinite(accuracy) ? accuracy : null, captured_at: String(body.captured_at || iso()) };
+}
+
+function mirrorBooking(s: State, bk: Bk) {
+  const patch = {
+    status: bk.status,
+    status_message: bk.status_message,
+    trip_started: bk.trip_started,
+    payment_status: bk.payment_status,
+    completed_at: bk.completed_at,
+    disposed_at: bk.disposed_at,
+    loading_proof: bk.loading_proof,
+    disposal: bk.disposal,
+    disposal_proof: bk.disposal_proof,
+    disposal_proofs: bk.disposal_proofs,
+  };
+  for (const list of [s.bookings, s.riderJobs]) {
+    const other = list.find((item) => item.id === bk.id);
+    if (other && other !== bk) Object.assign(other, patch);
+  }
+}
+
+function ensureWasteTrip(s: State, job: Bk): T.WasteTrip {
+  const open = s.wasteTrip && !["complete", "completed"].includes(String(s.wasteTrip.status).toLowerCase()) ? s.wasteTrip : null;
+  const row = {
+    id: job.id,
+    reference: job.reference,
+    status: job.status,
+    status_message: job.status_message,
+    waste_description: job.waste_description || "",
+    waste_category: job.waste_category || "",
+    pickup: { address: job.pickup.address, lat: job.pickup.lat, lng: job.pickup.lng },
+    pickup_address: job.pickup.address,
+    loading_proof: job.loading_proof ?? null,
+  };
+  if (open) {
+    const jobs = open.jobs.filter((item) => item.id !== job.id);
+    jobs.push(row);
+    open.jobs = jobs;
+    return open;
+  }
+  const trip: T.WasteTrip = {
+    id: ++s.seq,
+    status: "open",
+    started_at: iso(),
+    full_at: null,
+    completed_at: null,
+    offers_paused: false,
+    review_note: "",
+    matched_site: null,
+    jobs: [row],
+    disposal_proof: null,
+  };
+  s.wasteTrip = trip;
+  return trip;
+}
+
 // Demo promotions (mirrors GET /api/promos/). RYDNOW10 stays valid for older demo links.
 const PROMOS: T.Promo[] = [
   { code: "RYDE15", name: "15% off rides this week", description: "Save on any okada ride or parcel delivery.", discount_label: "15% off", discount_type: "percentage", discount_value: "15.00", currency: "GHS", minimum_order_value: "0.00", maximum_discount: "6.00", schedule: "every day", services: ["okada", "parcel"], first_time_customers_only: false, valid_until: new Date(Date.now() + 6 * 86400000).toISOString(), days_left: 6, is_saved: false, is_private: false },
@@ -420,36 +540,69 @@ function makeStops(service: T.ServiceKey, list: (T.StopInput & { landmark?: stri
 const hidePins = (b: T.Booking): T.Booking => ({ ...b, stops: (b.stops ?? []).map(({ handover_pin, ...st }) => (void handover_pin, st)) });
 
 // Sample quote lines for demo mode. These strings are fixed display data, not a fare formula.
+const WASTE_SAMPLE_TOTAL: Record<string, string> = {
+  household: "15.00",
+  plastic_recyclables: "12.00",
+  garden: "18.00",
+  construction_debris: "45.00",
+  e_waste: "25.00",
+  bulky_items: "40.00",
+  other: "20.00",
+};
+
 function pricingQuote(s: State, body: Record<string, unknown>): T.PriceQuote {
   const service = String(body.service_type || "");
   if (service !== "okada" && service !== "parcel" && service !== "waste") fail(400, "Choose okada, parcel or waste.");
   const pickup = (body.pickup ?? {}) as { lat?: number; lng?: number };
   const dropoff = (body.dropoff ?? {}) as { lat?: number; lng?: number };
   if (pickup.lat == null || pickup.lng == null) fail(400, "Drop a pin for the pickup (latitude and longitude).");
-  if (dropoff.lat == null || dropoff.lng == null) fail(400, "A drop-off pin is required.");
   if (service === "parcel" && !(Number(body.weight_kg) > 0)) fail(400, "Enter the parcel weight in kilograms.");
-  if (service === "waste" && !(Number(body.bags) >= 1)) fail(400, "Choose how many bags to collect.");
+  let wasteCategory = "";
+  if (service === "waste") {
+    const desc = normaliseWasteDescription(String(body.waste_description ?? ""));
+    const descErr = wasteDescriptionError(desc);
+    if (descErr) fail(400, descErr, "waste_description_invalid");
+    const picked = String(body.waste_category ?? "").trim();
+    if (picked && !isWasteCategory(picked)) fail(400, "Choose a waste type from the list.", "waste_category_invalid");
+    wasteCategory = picked || inferWasteCategory(desc);
+  } else if (dropoff.lat == null || dropoff.lng == null) fail(400, "A drop-off pin is required.");
+  const total = service === "waste" ? WASTE_SAMPLE_TOTAL[wasteCategory] ?? "20.00" : "18.00";
   const stored: StoredQuote = {
     quote_id: `q-${++s.seq}`,
     service_type: service,
     currency: "GHS",
-    total: "18.00",
+    total,
     expires_at: iso(now() + 10 * 60 * 1000),
     pickup: { lat: pickup.lat, lng: pickup.lng },
-    dropoff: { lat: dropoff.lat, lng: dropoff.lng },
-    breakdown: {
-      base_fare: "8.00",
-      distance_km: "4.50",
-      distance_charge: "6.00",
-      duration_min: "12",
-      time_charge: "2.00",
-      item_charge: service === "okada" ? "0.00" : "2.00",
-      subtotal: "16.00",
-      multiplier: "1.20",
-      multipliers_applied: [{ name: "peak", value: "1.20" }],
-      minimum_applied: false,
-      source: "google",
-    },
+    ...(service === "waste" || dropoff.lat == null || dropoff.lng == null ? {} : { dropoff: { lat: dropoff.lat, lng: dropoff.lng } }),
+    ...(wasteCategory ? { waste_category: wasteCategory } : {}),
+    breakdown: service === "waste"
+      ? {
+          base_fare: total,
+          distance_km: "0.00",
+          distance_charge: "0.00",
+          duration_min: "0",
+          time_charge: "0.00",
+          item_charge: "0.00",
+          subtotal: total,
+          multiplier: "1.00",
+          multipliers_applied: [],
+          minimum_applied: false,
+          source: "zone",
+        }
+      : {
+          base_fare: "8.00",
+          distance_km: "4.50",
+          distance_charge: "6.00",
+          duration_min: "12",
+          time_charge: "2.00",
+          item_charge: service === "okada" ? "0.00" : "2.00",
+          subtotal: "16.00",
+          multiplier: "1.20",
+          multipliers_applied: [{ name: "peak", value: "1.20" }],
+          minimum_applied: false,
+          source: "google",
+        },
   };
   s.quotes.push(stored);
   const { pickup: _pickup, dropoff: _dropoff, ...quote } = stored;
@@ -666,8 +819,8 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
         min: 0,
         payment_method: String(b.payment_method) as T.PaymentMethod,
         pickup: { address: String(pickup.address || "Pickup"), lat: Number(pickup.lat ?? stored.pickup.lat), lng: Number(pickup.lng ?? stored.pickup.lng), landmark: String(b.pickup_landmark || pickup.landmark || ""), directions: String(b.pickup_directions || pickup.directions || "") },
-        destination: { address: String(dropoff.address || "Drop-off"), lat: Number(dropoff.lat ?? stored.dropoff.lat), lng: Number(dropoff.lng ?? stored.dropoff.lng) },
-        details: service === "parcel" ? { weight_kg: b.weight_kg, size: b.size } : service === "waste-bin" ? { bags: b.bags } : {},
+        ...(service === "waste-bin" || !stored.dropoff ? {} : { destination: { address: String(dropoff.address || "Drop-off"), lat: Number(dropoff.lat ?? stored.dropoff.lat), lng: Number(dropoff.lng ?? stored.dropoff.lng) } }),
+        details: service === "parcel" ? { weight_kg: b.weight_kg, size: b.size } : {},
       });
       bk.rider_info = null;
       bk.rider_id = null;
@@ -677,6 +830,20 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
       bk.handover_verified = false;
       bk.passenger_name = String(b.passenger_name || "");
       bk.recipient_name = String(b.recipient_name || "");
+      if (service === "waste-bin") {
+        const desc = normaliseWasteDescription(String(b.waste_description || ""));
+        const descErr = wasteDescriptionError(desc);
+        if (descErr) fail(400, descErr, "waste_description_invalid");
+        const picked = String(b.waste_category || stored.waste_category || "").trim();
+        const category = picked && isWasteCategory(picked) ? picked : inferWasteCategory(desc);
+        bk.waste_description = desc;
+        bk.waste_category = category;
+        bk.details = { waste_description: desc, waste_category: category };
+        bk.destination = null;
+        bk.loading_proof = null;
+        bk.disposal_proof = null;
+        bk.disposal_proofs = [];
+      }
       bk.scheduled_for = b.scheduled_for ? String(b.scheduled_for) : null;
       bk.stops = makeStops(service, stops);
       bk.fare_breakdown = { currency: "GHS", lines: [{ key: "base", label: "Base fare", amount: stored.breakdown.base_fare }, { key: "distance", label: "Distance", amount: stored.breakdown.distance_charge }, { key: "time", label: "Time", amount: stored.breakdown.time_charge }], total: stored.total, tip: "0.00", amount_due: stored.total, card_fee: { key: "card_processing_fee", label: "Card processing fee", amount: "0.00" }, amount_due_by_card: stored.total };
@@ -695,6 +862,52 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     const action = x[2]!;
     const bk = s.bookings.find((y) => y.id === id) ?? s.riderJobs.find((y) => y.id === id);
     if (!bk) fail(404, "Booking not found.");
+    if (action === "loading-proof/file/" || action === "disposal-proof/file/") {
+      const key = `/bookings/${id}/${action}`;
+      const data = s.proofFiles[key];
+      if (!data) fail(404, "Photo not found.");
+      out = dataUrlToBlob(data);
+      save();
+      return out as R;
+    }
+    if (action === "loading-proof/") {
+      if (M !== "POST") fail(405, "Use POST to send the loading photo.");
+      if (bk.service_type !== "waste-bin") fail(400, "Loading photos are only for waste pickups.", "not_waste");
+      if (!["accepted", "en-route", "arrived"].includes(bk.status)) fail(400, "Arrive at the pickup before you photograph the load.", "pickup_not_ready");
+      proofPhotoProblem(b.photo);
+      const coords = proofCoords(b);
+      const photo = b.photo as File;
+      const dataUrl = await fileToDataUrl(photo);
+      const path = `/bookings/${id}/loading-proof/file/`;
+      s.proofFiles[path] = dataUrl;
+      const proof: T.WasteProof = {
+        id: ++s.seq,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        accuracy_m: coords.accuracy_m,
+        captured_at: coords.captured_at,
+        created_at: iso(),
+        photo_url: path,
+        flags: [],
+      };
+      bk.loading_proof = proof;
+      bk.status = "collected";
+      bk.trip_started = true;
+      bk.status_message = "Collected";
+      const trip = ensureWasteTrip(s, bk);
+      const job = trip.jobs.find((item) => item.id === bk.id);
+      if (job) {
+        job.status = "collected";
+        job.status_message = "Collected";
+        job.loading_proof = proof;
+      }
+      trip.locked = false;
+      trip.can_accept_jobs = true;
+      mirrorBooking(s, bk);
+      out = trip;
+      save();
+      return out as R;
+    }
     const sa = action.match(/^stops\/(\d+)\/(arrive|complete)\/$/);
     if (sa) {
       const order = Number(sa[1]);
@@ -982,15 +1195,138 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     s.onlineAt = now();
     out = { is_online: true, online_since: iso() };
   } else if (path === "/rider/go-offline/") {
+    if (tripLocksShift(s.wasteTrip)) fail(400, "You still have waste on the tricycle. Submit the disposal photo before you end your shift.", "collector_disposal_pending");
     s.riderOnline = false;
     s.offer = null;
     out = { is_online: false };
+  } else if ((x = m(/^\/rider\/jobs\/([^/]+)\/loading-proof\/$/))) {
+    const id = x[1]!;
+    const bk = s.bookings.find((y) => y.id === id) ?? s.riderJobs.find((y) => y.id === id);
+    if (!bk) fail(404, "Booking not found.");
+    if (bk.service_type !== "waste-bin") fail(400, "Loading photos are only for waste pickups.", "not_waste");
+    if (!["accepted", "en-route", "arrived"].includes(bk.status)) fail(400, "Arrive at the pickup before you photograph the load.", "not_ready_to_load");
+    proofPhotoProblem(b.photo);
+    const coords = proofCoords(b);
+    const dataUrl = await fileToDataUrl(b.photo as File);
+    const photoPath = `/bookings/${id}/loading-proof/file/`;
+    s.proofFiles[photoPath] = dataUrl;
+    bk.loading_proof = { id: ++s.seq, latitude: coords.latitude, longitude: coords.longitude, accuracy_m: coords.accuracy_m, captured_at: b.captured_at ? String(b.captured_at) : null, created_at: iso(), photo_url: photoPath, flags: [] };
+    bk.status = "collected";
+    bk.trip_started = true;
+    bk.status_message = "Collected";
+    const trip = ensureWasteTrip(s, bk);
+    const job = trip.jobs.find((item) => item.id === bk.id);
+    if (job) {
+      job.status = "collected";
+      job.loading_proof = bk.loading_proof;
+    }
+    trip.can_accept_jobs = true;
+    trip.locked = false;
+    mirrorBooking(s, bk);
+    out = trip;
+  } else if (path === "/rider/trips/current/") {
+    if (!s.wasteTrip || ["complete", "completed"].includes(String(s.wasteTrip.status))) fail(404, "No open waste trip.", "no_open_trip");
+    out = s.wasteTrip;
+  } else if (path === "/rider/trips/current/full/") {
+    const trip = s.wasteTrip;
+    if (!trip) fail(400, "Collect a load before you head to disposal.");
+    const collected = trip.jobs.filter((job) => job.status === "collected");
+    if (!collected.length) fail(400, "Load the waste you're collecting before you head to disposal.");
+    const stillOpen = trip.jobs.some((job) => ["accepted", "en-route", "arrived"].includes(job.status));
+    if (stillOpen) fail(400, "Finish loading the current pickup before you head to disposal.");
+    trip.status = "en_route_to_disposal";
+    trip.full_at = iso();
+    trip.offers_paused = true;
+    trip.locked = true;
+    trip.can_accept_jobs = false;
+    trip.message = "You are en route to disposal — new jobs are currently paused.";
+    s.offer = null;
+    out = trip;
+  } else if (path === "/rider/trips/current/disposal-proof/") {
+    const trip = s.wasteTrip;
+    if (!trip || !["en_route_to_disposal", "rejected"].includes(String(trip.status))) fail(400, "Head to disposal before you send the photo.", "disposal_not_ready");
+    proofPhotoProblem(b.photo);
+    const coords = proofCoords(b);
+    const dataUrl = await fileToDataUrl(b.photo as File);
+    const pickups = trip.jobs
+      .map((job) => s.bookings.find((item) => item.id === job.id) ?? s.riderJobs.find((item) => item.id === job.id))
+      .filter((job): job is Bk => !!job && job.pickup.lat != null && job.pickup.lng != null)
+      .map((job) => ({ lat: job.pickup.lat as number, lng: job.pickup.lng as number }));
+    const decision = disposalDecision({
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      accuracy_m: coords.accuracy_m,
+      captured_at: typeof b.captured_at === "string" ? b.captured_at : null,
+      now: now(),
+      pickups,
+      sites: [],
+    });
+    const proofPath = "/rider/waste-trip/disposal-proof/file/";
+    s.proofFiles[proofPath] = dataUrl;
+    const proof: T.WasteProof = {
+      id: ++s.seq,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      accuracy_m: coords.accuracy_m,
+      captured_at: coords.captured_at,
+      created_at: iso(),
+      photo_url: proofPath,
+      flags: decision.flags,
+      distance_to_nearest_pickup_m: decision.distance_to_nearest_pickup_m,
+      matched_site: decision.matched_site,
+      distance_to_site_m: decision.distance_to_site_m,
+    };
+    trip.disposal_proof = proof;
+    trip.matched_site = decision.matched_site;
+    if (decision.decision === "valid") {
+      trip.status = "complete";
+      trip.offers_paused = false;
+      trip.locked = false;
+      trip.can_accept_jobs = true;
+      trip.result = "complete";
+      trip.message = "";
+      trip.completed_at = iso();
+      trip.review_note = "";
+      for (const job of trip.jobs) {
+        const bk = s.bookings.find((item) => item.id === job.id) ?? s.riderJobs.find((item) => item.id === job.id);
+        if (!bk) continue;
+        const customerPath = `/bookings/${bk.id}/disposal-proof/file/`;
+        s.proofFiles[customerPath] = dataUrl;
+        const customerProof: T.WasteProof = { ...proof, photo_url: customerPath };
+        bk.status = "completed";
+        bk.completed_at = iso();
+        bk.disposed_at = trip.completed_at;
+        bk.disposal = { at: trip.completed_at, latitude: proof.latitude, longitude: proof.longitude, site_name: decision.matched_site, photo_url: customerPath };
+        bk.disposal_proof = customerProof;
+        bk.disposal_proofs = [customerProof];
+        bk.status_message = "Disposed";
+        bk.payment_status = "paid";
+        job.status = "completed";
+        mirrorBooking(s, bk);
+      }
+    } else {
+      trip.status = "under_review";
+      trip.offers_paused = true;
+      trip.locked = true;
+      trip.can_accept_jobs = false;
+      trip.result = "under_review";
+      trip.message = "Your disposal photo is with the office. New jobs stay paused until it is approved.";
+      trip.review_note = "";
+    }
+    out = trip;
+  } else if (path === "/rider/waste-trip/disposal-proof/file/") {
+    const data = s.proofFiles["/rider/waste-trip/disposal-proof/file/"];
+    if (!data) fail(404, "Photo not found.");
+    out = dataUrlToBlob(data);
+    save();
+    return out as R;
   } else if (path === "/rider/location/") out = { ok: true };
   else if (path === "/rider/offers/") out = s.offer ? [{ ...s.offer, seconds_left: Math.max(0, Math.round((new Date(s.offer.expires_at).getTime() - now()) / 1000)) }] : [];
   else if ((x = m(/^\/rider\/offers\/(\d+)\/(accept|decline)\/$/))) {
     const o = s.offer;
     if (!o || o.id !== Number(x[1])) fail(400, "This job is no longer available.", "offer_expired");
     if (x[2] === "accept") {
+      if (offersPaused(s.wasteTrip)) fail(400, "You are en route to disposal — new jobs are currently paused.", "collector_disposal_pending");
       const block = onboardingOf(s).blockers[0];
       if (block) fail(400, block.message, block.code);
       const q = s.quals[o.service_type];
@@ -1016,6 +1352,12 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
       job.stops = makeStops(o.service_type, (o.stops ?? []).map((y, i) => ({ ...y, contact_name: o.service_type === "parcel" ? ["Esi Mensah", "Yaw Darko", "Akua"][i] : "", contact_phone: o.service_type === "parcel" ? `+23324555010${i}` : "", note: i === 0 ? "Wait by the main gate" : "" })));
       job.stops.forEach((y, i) => { if (y.needs_pin) y.handover_pin = ["2468", "1357", "9753"][i]; });
       if (job.stops.length) job.stop_fee = money(2 * job.stops.length);
+      if (o.service_type === "waste-bin") {
+        job.waste_description = String(o.details?.waste_description || "Household waste");
+        job.waste_category = String(o.details?.waste_category || "household");
+        job.destination = null;
+        ensureWasteTrip(s, job);
+      }
       s.riderJobs.unshift(job);
       const { start_pin, handover_pin, ...pub } = hidePins(strip(job));
       void start_pin; void handover_pin;

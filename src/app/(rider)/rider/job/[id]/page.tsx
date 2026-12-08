@@ -2,16 +2,18 @@
 
 import { Banknote, CheckCircle2, KeyRound, MessageCircle, Navigation, Phone, ShieldAlert, Star } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Map } from "@/components/Map";
 import { useAction, useLocation, useQuery } from "@/components/providers";
 import { StopsProgress } from "@/components/Stops";
 import { ChatSheet, SosSheet, useMaskedCall } from "@/components/TripTools";
+import { ProofCapture } from "@/components/ProofCapture";
 import { Badge, Button, Card, ErrorState, Notice, Skeleton, Stars, TopBar } from "@/components/ui";
 import { api } from "@/lib/api";
 import { mapsLink, money, PAYMENT_LABEL, service } from "@/lib/format";
 import type { Booking, Receipt } from "@/lib/types";
+import { wasteCategoryLabel, wasteCategoryOf, wasteDescriptionOf } from "@/lib/waste";
 
 function PinEntry({ label, hint, onSubmit, busy }: { label: string; hint: string; onSubmit: (pin: string) => void; busy: boolean }) {
   const [pin, setPin] = useState("");
@@ -41,7 +43,9 @@ function PinEntry({ label, hint, onSubmit, busy }: { label: string; hint: string
 
 export default function RiderJob() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const q = useQuery(() => api.bookings.get(id), [id], { pollMs: 6000 });
+  const [loadOpen, setLoadOpen] = useState(false);
   const { busy, run } = useAction();
   const { pos } = useLocation(true);
   const [chat, setChat] = useState(false);
@@ -70,15 +74,43 @@ export default function RiderJob() {
 
   const started = !!b.trip_started;
   const isParcel = b.service_type === "parcel";
+  const isWaste = b.service_type === "waste-bin";
+  const wasteText = wasteDescriptionOf(b);
+  const wasteKind = wasteCategoryLabel(wasteCategoryOf(b));
   const needHandover = isParcel && !b.handover_verified;
   const stops = b.stops ?? [];
   const nextStop = started ? stops.find((st) => st.status !== "done") : undefined;
-  const target = nextStop ? { address: nextStop.address, lat: nextStop.lat, lng: nextStop.lng } : started || b.service_type === "waste-bin" ? (b.destination ?? b.pickup) : b.pickup;
+  const target = nextStop ? { address: nextStop.address, lat: nextStop.lat, lng: nextStop.lng } : started && !isWaste ? (b.destination ?? b.pickup) : b.pickup;
   const nav = mapsLink(target.lat, target.lng);
   const set = (r: Booking | null) => r && q.setData(r);
 
   let step: { title: string; action?: React.ReactNode } = { title: "" };
-  if (b.status === "accepted") step = { title: "Head to the pickup", action: <Button block size="lg" onClick={() => void run("enroute", () => api.bookings.enRoute(id)).then(set)} loading={busy === "enroute"} data-testid="step-enroute">I&apos;m on my way</Button> };
+  const showLoadForm = isWaste && b.status !== "collected" && (b.status === "arrived" || loadOpen);
+  if (isWaste && b.status === "collected") step = { title: "Collected" };
+  else if (isWaste && (b.status === "en-route" || b.status === "arrived"))
+    step = {
+      title: "Load the waste",
+      action: showLoadForm ? undefined : (
+        <Button
+          block
+          size="lg"
+          variant="gold"
+          data-testid="step-load"
+          loading={busy === "arrive"}
+          onClick={() =>
+            void run("arrive", () => api.bookings.arrive(id)).then((r) => {
+              if (r) {
+                set(r);
+                setLoadOpen(true);
+              }
+            })
+          }
+        >
+          I&apos;ve arrived — ready to load
+        </Button>
+      ),
+    };
+  else if (b.status === "accepted") step = { title: "Head to the pickup", action: <Button block size="lg" onClick={() => void run("enroute", () => api.bookings.enRoute(id)).then(set)} loading={busy === "enroute"} data-testid="step-enroute">I&apos;m on my way</Button> };
   else if (b.status === "en-route") step = { title: "Going to pickup", action: <Button block size="lg" variant="gold" onClick={() => void run("arrive", () => api.bookings.arrive(id)).then(set)} loading={busy === "arrive"} data-testid="step-arrive">I&apos;ve arrived</Button> };
   else if (b.status === "arrived" && !started) step = { title: "Ask for the trip PIN" };
   else if (b.status === "arrived" && nextStop)
@@ -199,7 +231,7 @@ export default function RiderJob() {
         <Card>
           <div className="flex items-start gap-3">
             <div className="flex-1">
-              <p className="text-xs font-semibold uppercase text-muted">{nextStop ? `Stop ${nextStop.order} of ${stops.length}` : started ? "Drop-off" : "Pickup"}</p>
+              <p className="text-xs font-semibold uppercase text-muted">{nextStop ? `Stop ${nextStop.order} of ${stops.length}` : isWaste ? "Collect from" : started ? "Drop-off" : "Pickup"}</p>
               <p className="text-lg font-bold leading-snug">{target.address}</p>
               {nextStop?.landmark && <p className="text-sm text-muted">Near {nextStop.landmark}</p>}
               {nextStop && (nextStop.contact_name || nextStop.note) && (
@@ -215,6 +247,13 @@ export default function RiderJob() {
               )}
               {!started && !nextStop && b.pickup.landmark && <p className="text-sm text-muted">Near {b.pickup.landmark}</p>}
               {!started && b.pickup.directions && <p className="text-sm text-muted">{b.pickup.directions}</p>}
+              {isWaste && wasteText && (
+                <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm" data-testid="job-waste-description">
+                  <span className="font-semibold">Waste: </span>
+                  {wasteText}
+                  {wasteKind ? <span className="text-muted"> · {wasteKind}</span> : null}
+                </p>
+              )}
               {b.notes && <p className="mt-1 rounded-xl bg-gold-50 px-3 py-2 text-sm">“{b.notes}”</p>}
             </div>
             {nav && (
@@ -255,7 +294,26 @@ export default function RiderJob() {
           </div>
         </Card>
 
-        {b.status === "arrived" && !started && <PinEntry label="Trip PIN" hint="Ask the customer for their 4-digit PIN to start." busy={busy === "pin"} onSubmit={(pin) => void run("pin", () => api.bookings.start(id, pin), "PIN correct — trip started").then(set)} />}
+        {b.status === "arrived" && !started && !isWaste && <PinEntry label="Trip PIN" hint="Ask the customer for their 4-digit PIN to start." busy={busy === "pin"} onSubmit={(pin) => void run("pin", () => api.bookings.start(id, pin), "PIN correct — trip started").then(set)} />}
+        {showLoadForm && (
+          <Card>
+            <ProofCapture
+              testId="loading-proof"
+              title="Photo of the waste going onto the tricycle"
+              hint="Use the camera. We attach your location and the time automatically."
+              submitLabel="Submit loading photo"
+              onSubmit={async (shot, onProgress) => {
+                await api.rider.loadingProof(id, shot, onProgress);
+                router.push("/rider");
+              }}
+            />
+          </Card>
+        )}
+        {isWaste && b.status === "collected" && (
+          <Link href="/rider" className="flex h-14 items-center justify-center rounded-2xl bg-brand-700 text-base font-bold text-white">
+            Back to jobs — this load is on the tricycle
+          </Link>
+        )}
         {nextStop && nextStop.status === "arrived" && nextStop.needs_pin && (
           <PinEntry key={`stop-${nextStop.order}`} label={`Stop ${nextStop.order} PIN`} hint={`Ask ${nextStop.contact_name || "the receiver"} for this stop's delivery PIN before you hand over.`} busy={busy === "stop-pin"} onSubmit={(pin) => void run("stop-pin", () => api.bookings.stopComplete(id, nextStop.order, pin), `Stop ${nextStop.order} delivered`).then(set)} />
         )}

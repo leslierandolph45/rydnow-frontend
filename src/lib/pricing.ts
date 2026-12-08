@@ -1,6 +1,7 @@
 // The customer app never prices a trip. These helpers only decide when to ask
 // POST /api/pricing/quote/ and how to show the amounts the server returned.
-import type { PriceQuote, PriceQuoteRequest, PricingService } from "./types";
+import type { PriceQuote, PriceQuoteRequest, PricingService } from "./types.ts";
+import { isWasteCategory, normaliseWasteDescription, wasteDescriptionError } from "./waste.ts";
 
 export const QUOTE_DEBOUNCE_MS = 600;
 
@@ -26,10 +27,13 @@ export const PRICE_FIELD_KEYS = [
 
 export type QuoteInputs = {
   service: string;
-  pickup: { lat?: number | null; lng?: number | null } | null;
-  dropoff: { lat?: number | null; lng?: number | null } | null;
+  pickup: { lat?: number | null; lng?: number | null; address?: string | null } | null;
+  dropoff?: { lat?: number | null; lng?: number | null } | null;
   weightKg?: number | null;
   bags?: number | null;
+  wasteDescription?: string | null;
+  wasteCategory?: string | null;
+  promoCode?: string | null;
 };
 
 export function toPricingService(service: string): PricingService | null {
@@ -44,19 +48,27 @@ function coords(point: { lat?: number | null; lng?: number | null } | null): { l
   return { lat: point.lat, lng: point.lng };
 }
 
-/** Contract body, or null until pickup, drop-off, and parcel weight or waste bags are set. */
+/** Contract body, or null until pickup, drop-off, parcel weight, or a waste description is set. */
 export function buildQuoteRequest(input: QuoteInputs): PriceQuoteRequest | null {
   const service_type = toPricingService(input.service);
   const pickup = coords(input.pickup);
-  const dropoff = coords(input.dropoff);
-  if (!service_type || !pickup || !dropoff) return null;
+  if (!service_type || !pickup) return null;
+  if (service_type === "waste") {
+    const waste_description = normaliseWasteDescription(input.wasteDescription ?? "");
+    if (wasteDescriptionError(waste_description)) return null;
+    const address = input.pickup?.address?.trim() ?? "";
+    const body: PriceQuoteRequest = { service_type, pickup: address ? { ...pickup, address } : pickup, waste_description };
+    const category = (input.wasteCategory ?? "").trim();
+    if (category && isWasteCategory(category)) body.waste_category = category;
+    const promo = input.promoCode?.trim();
+    if (promo) body.promo_code = promo;
+    return body;
+  }
+  const dropoff = coords(input.dropoff ?? null);
+  if (!dropoff) return null;
   if (service_type === "parcel") {
     if (input.weightKg == null || !Number.isFinite(input.weightKg) || input.weightKg <= 0) return null;
     return { service_type, pickup, dropoff, weight_kg: input.weightKg };
-  }
-  if (service_type === "waste") {
-    if (input.bags == null || !Number.isInteger(input.bags) || input.bags < 1) return null;
-    return { service_type, pickup, dropoff, bags: input.bags };
   }
   return { service_type, pickup, dropoff };
 }
@@ -92,6 +104,7 @@ const ROUTE_SOURCES: Record<string, string> = {
   osm: "OpenStreetMap",
   osrm: "OpenStreetMap",
   haversine: "a straight-line estimate",
+  zone: "the pickup area",
 };
 
 export function routeSourceLabel(source: string | undefined): string | null {
@@ -110,10 +123,11 @@ export function quoteRows(quote: PriceQuote): QuoteRow[] {
     { key: "time", label: `Time (${b.duration_min} min)`, amount: b.time_charge },
   ];
   const item = String(b.item_charge ?? "");
-  if (quote.service_type !== "okada" || (item !== "" && item !== "0" && item !== "0.00")) {
+  const itemIsZero = item === "" || item === "0" || item === "0.00";
+  if (!(quote.service_type === "waste" && itemIsZero) && (quote.service_type !== "okada" || !itemIsZero)) {
     rows.push({
       key: "item",
-      label: quote.service_type === "waste" ? "Bag charge" : quote.service_type === "parcel" ? "Weight charge" : "Item charge",
+      label: quote.service_type === "waste" ? "Waste charge" : quote.service_type === "parcel" ? "Weight charge" : "Item charge",
       amount: b.item_charge,
     });
   }

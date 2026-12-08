@@ -264,17 +264,23 @@ function DemoBanner() {
 
 // ------------------------------------------------------------------ data hooks
 export function useQuery<R>(fn: () => Promise<R>, deps: unknown[], opts: { pollMs?: number; enabled?: boolean } = {}) {
-  const [data, setData] = useState<R | null>(null);
+  const [data, setDataState] = useState<R | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
   const fnRef = useRef(fn);
+  const gen = useRef(0);
   useLayoutEffect(() => {
     fnRef.current = fn;
   });
+  const setData = useCallback((value: R | null) => {
+    gen.current += 1;
+    setDataState(value);
+  }, []);
   const enabled = opts.enabled ?? true;
   useEffect(() => {
     if (!enabled) return;
+    const mine = ++gen.current;
     let live = true;
     Promise.resolve()
       .then(() => {
@@ -282,13 +288,13 @@ export function useQuery<R>(fn: () => Promise<R>, deps: unknown[], opts: { pollM
         return fnRef.current();
       })
       .then((d) => {
-        if (live) {
-          setData(d);
+        if (live && mine === gen.current) {
+          setDataState(d);
           setError(null);
         }
       })
-      .catch((e) => live && setError(errorMessage(e)))
-      .finally(() => live && setLoading(false));
+      .catch((e) => live && mine === gen.current && setError(errorMessage(e)))
+      .finally(() => live && mine === gen.current && setLoading(false));
     return () => {
       live = false;
     };

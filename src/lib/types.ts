@@ -2,7 +2,7 @@
 export type Role = "customer" | "rider" | "staff" | "user";
 export type ServiceKey = "okada" | "parcel" | "waste-bin";
 export type PaymentMethod = "cash" | "momo" | "card" | "wallet";
-export type BookingStatus = "draft" | "pending" | "scheduled" | "accepted" | "en-route" | "arrived" | "completed" | "cancelled" | "failed";
+export type BookingStatus = "draft" | "pending" | "scheduled" | "accepted" | "en-route" | "arrived" | "collected" | "completed" | "cancelled" | "failed";
 
 export type AccountRole = "customer" | "rider" | "staff";
 export type Tokens = { access: string; refresh: string; role: Role; roles?: AccountRole[] };
@@ -99,10 +99,14 @@ export type QuoteRequest = {
 export type PricingService = "okada" | "parcel" | "waste";
 export type PriceQuoteRequest = {
   service_type: PricingService;
-  pickup: { lat: number; lng: number };
-  dropoff: { lat: number; lng: number };
+  pickup: { lat: number; lng: number; address?: string };
+  /** Rides and parcels. Waste quotes omit this — price uses the pickup only. */
+  dropoff?: { lat: number; lng: number };
   weight_kg?: number;
   bags?: number;
+  waste_description?: string;
+  waste_category?: string;
+  promo_code?: string;
 };
 export type AppliedMultiplier = { name: string; value: string };
 export type PriceBreakdown = {
@@ -126,6 +130,9 @@ export type PriceQuote = {
   total: string;
   breakdown: PriceBreakdown;
   expires_at: string;
+  /** Echoed by the waste quote. Omitted for rides and parcels. */
+  waste_category?: string;
+  waste_description?: string;
 };
 
 export type RiderInfo = { first_name: string; rider_code: string; plate_number: string; bike: string; rating: number | null; completed_trips: number; photo_url: string | null };
@@ -185,6 +192,63 @@ export type Booking = {
   start_pin?: string;
   handover_pin?: string;
   promo_code?: string;
+  waste_description?: string;
+  waste_category?: string;
+  loading_proof?: WasteProof | null;
+  /** Set once the trip's disposal proof is accepted. */
+  disposal?: { at: string | null; latitude: number; longitude: number; site_name?: string | null; photo_url: string } | null;
+  disposal_proof?: WasteProof | null;
+  disposal_proofs?: WasteProof[];
+  disposed_at?: string | null;
+  waste_trip_id?: number | string | null;
+  trip_status?: string | null;
+};
+
+/** GPS photo of waste loaded onto the tricycle, or dumped at disposal. */
+export type WasteProof = {
+  id: number | string;
+  latitude: number;
+  longitude: number;
+  accuracy_m: number | null;
+  captured_at: string | null;
+  created_at: string;
+  photo_url: string;
+  flags: string[];
+  distance_to_nearest_pickup_m?: number | null;
+  matched_site?: string | null;
+  distance_to_site_m?: number | null;
+  status?: string;
+  is_primary?: boolean;
+  site_name?: string | null;
+};
+export type WasteTripJob = {
+  id: string;
+  reference: string;
+  status: string;
+  status_message?: string;
+  waste_description: string;
+  waste_category?: string;
+  pickup?: { address?: string; lat?: number | null; lng?: number | null };
+  pickup_address?: string;
+  loading_proof?: WasteProof | null;
+  distance_to_disposal_m?: number | null;
+};
+export type WasteTrip = {
+  id: number | string;
+  status: string;
+  can_accept_jobs?: boolean;
+  locked?: boolean;
+  message?: string;
+  result?: string | null;
+  started_at: string | null;
+  full_at: string | null;
+  completed_at: string | null;
+  offers_paused?: boolean;
+  review_note?: string;
+  matched_site?: { id?: number; name?: string } | string | null;
+  jobs: WasteTripJob[];
+  disposal_proof?: WasteProof | null;
+  disposal_proofs?: WasteProof[];
 };
 
 export type PaymentIntent = {

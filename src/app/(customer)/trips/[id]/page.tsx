@@ -4,6 +4,7 @@ import { Bike, CheckCircle2, Copy, KeyRound, MessageCircle, Phone, Receipt, Shar
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { AuthedImage } from "@/components/AuthedImage";
 import { Map } from "@/components/Map";
 import { useConfig, useConfirm, useQuery, useToast, useAction } from "@/components/providers";
 import { StopsProgress } from "@/components/Stops";
@@ -13,6 +14,7 @@ import { api, DEMO_MODE, errorMessage } from "@/lib/api";
 import { appUrl, dateTime, initials, isActive, money, NETWORK_LABEL, normalisePhone, PAYMENT_LABEL, service, timeOnly } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Booking } from "@/lib/types";
+import { customerDisposal, wasteCategoryLabel, wasteCategoryOf, wasteDescriptionOf } from "@/lib/waste";
 
 const TIPS = ["0", "2", "5", "10"];
 
@@ -181,13 +183,16 @@ export default function TripPage() {
   if (q.error || !b) return <ErrorState message={q.error || "Trip not found."} onRetry={q.reload} />;
 
   const started = !!b.trip_started;
+  const disposal = customerDisposal(b);
+  const wasteText = wasteDescriptionOf(b);
+  const wasteKind = wasteCategoryLabel(wasteCategoryOf(b));
   const freeUntil = b.free_cancellation_until ? new Date(b.free_cancellation_until).getTime() : null;
   const inFree = !b.rider_id || (freeUntil != null && freeUntil > now);
   const fee = config?.cancellation.fee ?? b.cancellation_fee;
   const canCancel = live && !started;
   const unpaid = ["momo", "mobile_money", "card"].includes(String(b.payment_method)) && !["paid", "succeeded", "success"].includes(b.payment_status) && b.status !== "cancelled";
   const eta = b.tracking?.rider?.eta_minutes;
-  const headline = b.status === "pending" ? t("trip.finding") : b.status === "arrived" ? (started ? t("trip.onTrip") : t("trip.arrived")) : b.status === "accepted" || b.status === "en-route" ? t("trip.onTheWay") : null;
+  const headline = b.status === "pending" ? t("trip.finding") : b.status === "collected" ? "Collected" : b.status === "arrived" ? (started ? t("trip.onTrip") : t("trip.arrived")) : b.status === "accepted" || b.status === "en-route" ? t("trip.onTheWay") : null;
 
   async function cancel() {
     const body = inFree ? (
@@ -269,7 +274,7 @@ export default function TripPage() {
         {b.status === "completed" && (
           <Card className="text-center">
             <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
-            <h2 className="mt-2 text-xl font-extrabold text-brand-900">{b.service_type === "parcel" ? "Delivered" : b.service_type === "waste-bin" ? "Collected" : "You've arrived"}</h2>
+            <h2 className="mt-2 text-xl font-extrabold text-brand-900">{b.service_type === "parcel" ? "Delivered" : b.service_type === "waste-bin" ? (disposal ? "Disposed" : "Collected") : "You've arrived"}</h2>
             <p className="text-sm text-muted">{dateTime(b.completed_at || b.created_at)}</p>
           </Card>
         )}
@@ -347,7 +352,32 @@ export default function TripPage() {
             )}
           </ol>
           {(b.passenger_name || b.recipient_name) && <p className="text-sm text-muted">{b.service_type === "parcel" ? `Receiver: ${b.recipient_name}` : `Passenger: ${b.passenger_name}`}</p>}
+          {wasteText && (
+            <p className="text-sm">
+              <span className="font-semibold">Waste: </span>
+              {wasteText}
+              {wasteKind ? <span className="text-muted"> · {wasteKind}</span> : null}
+            </p>
+          )}
         </Card>
+
+        {b.loading_proof?.photo_url && (
+          <Card className="space-y-3">
+            <p className="text-xs font-semibold uppercase text-muted">Loaded at {dateTime(b.loading_proof.captured_at || b.loading_proof.created_at)}</p>
+            <AuthedImage src={b.loading_proof.photo_url} alt="Photo of the waste being loaded" />
+          </Card>
+        )}
+
+        {disposal && (
+          <Card className="space-y-3" data-testid="disposal-proof">
+            <p className="text-xs font-semibold uppercase text-emerald-800">Disposed at {dateTime(disposal.at)}</p>
+            {disposal.proof.matched_site ? <p className="text-sm text-muted">{disposal.proof.matched_site}</p> : null}
+            <div className="overflow-hidden rounded-2xl">
+              <Map height={180} pickup={b.pickup} disposal={{ lat: disposal.proof.latitude, lng: disposal.proof.longitude }} />
+            </div>
+            <AuthedImage src={disposal.proof.photo_url} alt="Photo of where the waste was disposed" />
+          </Card>
+        )}
 
         <Card className="space-y-2" aria-label="Receipt">
           <h3 className="flex items-center gap-2 font-bold">

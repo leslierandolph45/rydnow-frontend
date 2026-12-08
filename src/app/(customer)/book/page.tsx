@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Calendar, ChevronRight, CreditCard, Minus, Plus, Smartphone, Tag, Users, Wallet as WalletIcon, Banknote, Clock, Route, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Calendar, ChevronRight, CreditCard, Plus, Smartphone, Tag, Users, Wallet as WalletIcon, Banknote, Clock, Route, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Map } from "@/components/Map";
@@ -13,6 +13,7 @@ import { useT } from "@/lib/i18n";
 import { clearedLocationError, dropoffChoiceError, pickupChoiceError, stopChoiceError } from "@/lib/place";
 import { bookingCreateBody, buildQuoteRequest, isQuoteExpired, multiplierLabel, QUOTE_DEBOUNCE_MS, quoteInputKey, quoteRows, routeSourceLabel, secondsUntilExpiry, toPricingService } from "@/lib/pricing";
 import type { Point, PriceQuote, ServiceKey, StopInput } from "@/lib/types";
+import { WASTE_CATEGORY_CHIPS, wasteCategoryLabel, wasteDescriptionError, type WasteCategory } from "@/lib/waste";
 
 type StopRow = { key: number; point: Point | null; contact_name: string; contact_phone: string; note: string };
 const NO_STOPS: StopRow[] = [];
@@ -49,7 +50,8 @@ function BookInner() {
   const [weight, setWeight] = useState("");
   const [recName, setRecName] = useState("");
   const [recPhone, setRecPhone] = useState("");
-  const [bags, setBags] = useState(1);
+  const [wasteDescription, setWasteDescription] = useState("");
+  const [wasteCategory, setWasteCategory] = useState<WasteCategory | "">("");
   const [notes, setNotes] = useState("");
   const [when, setWhen] = useState<"now" | "later">("now");
   const [at, setAt] = useState("");
@@ -140,11 +142,28 @@ function BookInner() {
       .map((r) => ({ ...r.point!, contact_name: r.contact_name.trim(), contact_phone: normalisePhone(r.contact_phone) || r.contact_phone.trim(), note: r.note.trim() }));
 
   const weightKg = Number(weight);
-  const liveKey = quoteInputKey({ service: svc, pickup, dropoff, weightKg: Number.isFinite(weightKg) ? weightKg : null, bags });
+  const isWaste = svc === "waste-bin";
+  const liveKey = quoteInputKey({
+    service: svc,
+    pickup,
+    dropoff: isWaste ? null : dropoff,
+    weightKg: Number.isFinite(weightKg) ? weightKg : null,
+    wasteDescription: isWaste ? wasteDescription : null,
+    wasteCategory: isWaste ? wasteCategory : null,
+    promoCode: isWaste ? promo : null,
+  });
 
   const refreshQuote = useCallback(
     async (reason: "input" | "expired" | "retry") => {
-      const body = buildQuoteRequest({ service: svc, pickup, dropoff, weightKg: Number(weight), bags });
+      const body = buildQuoteRequest({
+        service: svc,
+        pickup,
+        dropoff,
+        weightKg: Number(weight),
+        wasteDescription,
+        wasteCategory,
+        promoCode: promo,
+      });
       if (!body) {
         setQuote(null);
         setQuoteErr(null);
@@ -169,7 +188,7 @@ function BookInner() {
         if (n === quoteReq.current) setQuoteBusy(false);
       }
     },
-    [svc, pickup, dropoff, weight, bags, toast],
+    [svc, pickup, dropoff, weight, wasteDescription, wasteCategory, promo, toast],
   );
 
   useEffect(() => {
@@ -204,8 +223,10 @@ function BookInner() {
   function validate(): string | null {
     const pickupErr = pickupChoiceError(pickup, svc === "waste-bin");
     if (pickupErr) return pickupErr;
-    const dropErr = dropoffChoiceError(dropoff);
-    if (dropErr) return dropErr;
+    if (svc !== "waste-bin") {
+      const dropErr = dropoffChoiceError(dropoff);
+      if (dropErr) return dropErr;
+    }
     for (let i = 0; i < activeStops.length; i++) {
       const stopErr = stopChoiceError(activeStops[i]?.point, i);
       if (stopErr) return stopErr;
@@ -217,7 +238,10 @@ function BookInner() {
     if (svc === "okada" && forOther && (!otherName.trim() || !normalisePhone(otherPhone))) return "Add the rider's passenger name and a Ghana phone number.";
     if (svc === "parcel" && !(Number(weight) > 0)) return "Enter the parcel weight in kilograms.";
     if (svc === "parcel" && (!recName.trim() || !normalisePhone(recPhone))) return "Add who receives the parcel and their phone number.";
-    if (svc === "waste-bin" && bags < 1) return "Choose how many bags to collect.";
+    if (svc === "waste-bin") {
+      const wasteErr = wasteDescriptionError(wasteDescription);
+      if (wasteErr) return wasteErr;
+    }
     if (when === "later") {
       if (!at) return "Pick a date and time.";
       if (new Date(at).getTime() < Date.now() + 10 * 60000) return "Schedule at least 10 minutes from now.";
@@ -263,13 +287,13 @@ function BookInner() {
           pickup_landmark: pickup?.landmark ?? "",
           pickup_directions: pickup?.directions ?? "",
           pickup: pickup ? { address: pickup.address, lat: pickup.lat, lng: pickup.lng, landmark: pickup.landmark ?? "", directions: pickup.directions ?? "" } : undefined,
-          dropoff: dropoff ? { address: dropoff.address, lat: dropoff.lat, lng: dropoff.lng, landmark: dropoff.landmark ?? "" } : undefined,
+          ...(svc === "waste-bin" ? {} : { dropoff: dropoff ? { address: dropoff.address, lat: dropoff.lat, lng: dropoff.lng, landmark: dropoff.landmark ?? "" } : undefined }),
           ...(activeStops.length ? { stops: stopsBody(activeStops) } : {}),
           ...(when === "later" && at ? { scheduled_for: new Date(at).toISOString() } : {}),
           ...(promo ? { promo_code: promo } : {}),
           ...(svc === "okada" && forOther ? { passenger_name: otherName.trim(), passenger_phone: normalisePhone(otherPhone) } : {}),
           ...(svc === "parcel" ? { weight_kg: Number(weight), size, item_description: what.trim(), recipient_name: recName.trim(), recipient_phone: normalisePhone(recPhone) } : {}),
-          ...(svc === "waste-bin" ? { bags } : {}),
+          ...(svc === "waste-bin" ? { waste_description: wasteDescription.trim(), ...(wasteCategory ? { waste_category: wasteCategory } : {}) } : {}),
           ...(pay === "card" && typeof cardId === "number" ? { saved_card_id: cardId } : {}),
         }),
       );
@@ -310,13 +334,20 @@ function BookInner() {
       <div className="pb-40">
         <TopBar title="Confirm your booking" back={false} action={<Button variant="ghost" size="sm" onClick={() => setStep("plan")}>Edit</Button>} />
         <Card className="overflow-hidden p-0">
-          <Map height={190} pickup={pickup} dropoff={dropoff} stops={routeStops} />
+          <Map height={190} pickup={pickup} dropoff={svc === "waste-bin" ? null : dropoff} stops={routeStops} />
           <div className="space-y-1 p-4">
             <div className="flex items-start gap-3">
               <ServiceIcon value={svc} size={44} />
               <div className="min-w-0 flex-1">
                 <p className="font-bold">{meta.label}</p>
-                <p className="truncate text-sm text-muted">{pickup?.address}{dropoff ? ` → ${dropoff.address}` : ""}</p>
+                <p className="truncate text-sm text-muted">{pickup?.address}{svc !== "waste-bin" && dropoff ? ` → ${dropoff.address}` : ""}</p>
+                {svc === "waste-bin" && wasteDescription.trim() && (
+                  <p className="mt-1 text-sm">
+                    <span className="font-semibold">Waste: </span>
+                    {wasteDescription.trim()}
+                    {wasteCategory ? <span className="text-muted"> · {wasteCategoryLabel(wasteCategory)}</span> : null}
+                  </p>
+                )}
                 {routeStops.length > 0 && (
                   <ol className="mt-1 space-y-0.5 text-sm" aria-label="Stops">
                     {routeStops.map((st, i) => (
@@ -454,11 +485,48 @@ function BookInner() {
       {svcCfg && !svcCfg.bookable && <Notice tone="gold" className="mt-3">{meta.label} is paused right now. Please try again later.</Notice>}
 
       <div className="mt-4 overflow-hidden rounded-3xl ring-1 ring-line">
-        <Map height={180} pickup={pickup} dropoff={dropoff} me={pos} stops={routeStops} />
+        <Map height={180} pickup={pickup} dropoff={svc === "waste-bin" ? null : dropoff} me={pos} stops={routeStops} />
       </div>
 
       <div className="mt-3 space-y-2">
         <PlaceField kind="pickup" label={svc === "waste-bin" ? "Collect from" : t("book.pickup")} value={pickup} onPick={(p) => { setPickup(p); setErr((e) => clearedLocationError(e, { kind: "pickup", point: p })); }} placeholder={t("home.whereFrom")} />
+        {svc === "waste-bin" && (
+          <div className="rounded-2xl bg-white p-4 ring-1 ring-line" data-testid="waste-description">
+            <Field label="Waste description" htmlFor="waste-description" error={err && wasteDescriptionError(wasteDescription) === err ? err : null} hint={`${wasteDescription.trim().length}/500`}>
+              <Textarea
+                id="waste-description"
+                rows={3}
+                maxLength={500}
+                value={wasteDescription}
+                onChange={(e) => {
+                  setWasteDescription(e.target.value);
+                  setErr((current) => (current && wasteDescriptionError(e.target.value) == null && wasteDescriptionError(wasteDescription) === current ? null : current));
+                }}
+                placeholder="e.g. Plastic bottles, Household waste, Construction debris..."
+              />
+            </Field>
+            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Waste type">
+              {WASTE_CATEGORY_CHIPS.map((chip) => {
+                const on = wasteCategory === chip.value;
+                return (
+                  <button
+                    key={chip.value}
+                    type="button"
+                    data-testid={`waste-category-${chip.value}`}
+                    aria-pressed={on}
+                    onClick={() => setWasteCategory(on ? "" : chip.value)}
+                    className={`h-10 rounded-full px-3 text-sm font-semibold ring-1 ${on ? "bg-emerald-600 text-white ring-emerald-600" : "bg-white text-brand-800 ring-line"}`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+            <a href="/account/recurring" className="mt-3 flex items-center text-sm font-semibold text-brand-700">
+              Want a weekly pickup? Set up a repeat booking <ChevronRight className="h-4 w-4" />
+            </a>
+          </div>
+        )}
         {activeStops.map((st, i) => (
           <div key={st.key} className="rounded-2xl bg-surface p-2 ring-1 ring-line" data-testid={`stop-row-${i + 1}`}>
             <div className="flex items-center gap-1.5">
@@ -486,7 +554,9 @@ function BookInner() {
             )}
           </div>
         ))}
-        <PlaceField kind="dropoff" label={svc === "waste-bin" ? "Drop-off" : t("book.dropoff")} value={dropoff} onPick={(p) => { setDropoff(p); setErr((e) => clearedLocationError(e, { kind: "dropoff", point: p })); }} tone="gold" placeholder={t("home.whereTo")} />
+        {svc !== "waste-bin" && (
+          <PlaceField kind="dropoff" label={t("book.dropoff")} value={dropoff} onPick={(p) => { setDropoff(p); setErr((e) => clearedLocationError(e, { kind: "dropoff", point: p })); }} tone="gold" placeholder={t("home.whereTo")} />
+        )}
         {maxStops > 0 && activeStops.length < maxStops && (
           <button type="button" onClick={addStop} data-testid="add-stop" className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left font-semibold text-brand-700 hover:bg-brand-50">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 ring-1 ring-brand-200">
@@ -566,26 +636,6 @@ function BookInner() {
             </Field>
           </div>
           <p className="text-xs text-muted">The receiver gives the rider a delivery PIN, so your parcel goes to the right person. The price comes from the weight you enter.</p>
-        </Card>
-      )}
-
-      {svc === "waste-bin" && (
-        <Card className="mt-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold">Number of bags</span>
-            <div className="flex items-center gap-3">
-              <button type="button" aria-label="Fewer bags" onClick={() => setBags((b) => Math.max(1, b - 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-surface ring-1 ring-line">
-                <Minus className="h-4 w-4" />
-              </button>
-              <span className="w-6 text-center text-lg font-bold tabular-nums" aria-live="polite">{bags}</span>
-              <button type="button" aria-label="More bags" onClick={() => setBags((b) => Math.min(20, b + 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-surface ring-1 ring-line">
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-          <a href="/account/recurring" className="flex items-center text-sm font-semibold text-brand-700">
-            Want a weekly pickup? Set up a repeat booking <ChevronRight className="h-4 w-4" />
-          </a>
         </Card>
       )}
 
