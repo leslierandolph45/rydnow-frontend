@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useRef, useState } from "react";
 import { useAction, useQuery, useToast } from "@/components/providers";
-import { Badge, Button, Card, ErrorState, Field, Input, Notice, Section, Sheet, ServiceIcon, Skeleton, TopBar } from "@/components/ui";
+import { Badge, Button, Card, Empty, ErrorState, Field, Input, Notice, Section, Sheet, ServiceIcon, Skeleton, TopBar } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { prepareDocumentFile } from "@/lib/documents";
 import { dateOnly } from "@/lib/format";
@@ -381,6 +381,15 @@ function ServiceScreen({ ob, onChanged }: { ob: Onboarding; onChanged: () => voi
   return (
     <>
       {!anyApproved && <Notice tone="gold">You can't go online or receive trips until at least one service is approved.</Notice>}
+      {ob.services.length === 0 && (
+        <div className="mt-3">
+          <Empty
+            title="Services aren't loading yet"
+            body="We couldn't load the list of services you can apply for. Check your connection and try again. If it keeps happening, contact support."
+            action={<Button size="sm" onClick={onChanged}>Try again</Button>}
+          />
+        </div>
+      )}
       <div className={`space-y-3 ${anyApproved ? "" : "mt-3"}`}>
         {ob.services.map((svc) => (
           <ServiceCard key={svc.service} svc={svc} busy={busy} run={run} onChanged={onChanged} />
