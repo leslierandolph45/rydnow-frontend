@@ -336,6 +336,8 @@ export const api = {
   /** Server-priced quote. The app displays this payload and never calculates a fare. */
   pricing: {
     quote: (b: T.PriceQuoteRequest) => post<T.PriceQuote>("/pricing/quote/", b),
+    /** Public list of active waste bin sizes. No login needed. */
+    wasteBins: () => request<unknown>("GET", "/pricing/waste-bins/", { anon: true }),
   },
   bookings: {
     list: () => get<T.Booking[]>("/bookings/"),

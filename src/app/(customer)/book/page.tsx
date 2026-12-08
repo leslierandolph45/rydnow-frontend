@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Calendar, ChevronRight, CreditCard, Plus, Smartphone, Tag, Users, Wallet as WalletIcon, Banknote, Clock, Route, X } from "lucide-react";
+import { Minus, ArrowDown, ArrowUp, Calendar, ChevronRight, CreditCard, Plus, Smartphone, Tag, Users, Wallet as WalletIcon, Banknote, Clock, Route, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Map } from "@/components/Map";
@@ -13,6 +13,7 @@ import { useT } from "@/lib/i18n";
 import { clearedLocationError, dropoffChoiceError, pickupChoiceError, stopChoiceError } from "@/lib/place";
 import { bookingCreateBody, buildQuoteRequest, isQuoteExpired, multiplierLabel, QUOTE_DEBOUNCE_MS, quoteInputKey, quoteRows, routeSourceLabel, secondsUntilExpiry, toPricingService } from "@/lib/pricing";
 import type { Point, PriceQuote, ServiceKey, StopInput } from "@/lib/types";
+import { FALLBACK_BIN_SIZES, MAX_BIN_COUNT, MIN_BIN_COUNT, binCapacityLabel, binSummary, clampBinCount, defaultBinSize, parseBinSizes } from "@/lib/bins";
 import { WASTE_CATEGORY_CHIPS, wasteCategoryLabel, wasteDescriptionError, type WasteCategory } from "@/lib/waste";
 
 type StopRow = { key: number; point: Point | null; contact_name: string; contact_phone: string; note: string };
@@ -52,6 +53,9 @@ function BookInner() {
   const [recPhone, setRecPhone] = useState("");
   const [wasteDescription, setWasteDescription] = useState("");
   const [wasteCategory, setWasteCategory] = useState<WasteCategory | "">("");
+  const [binSize, setBinSize] = useState("");
+  const [binCount, setBinCount] = useState(MIN_BIN_COUNT);
+  const binsQ = useQuery(() => api.pricing.wasteBins(), [], { enabled: svc === "waste-bin" });
   const [notes, setNotes] = useState("");
   const [when, setWhen] = useState<"now" | "later">("now");
   const [at, setAt] = useState("");
@@ -143,6 +147,8 @@ function BookInner() {
 
   const weightKg = Number(weight);
   const isWaste = svc === "waste-bin";
+  const binSizes = parseBinSizes(binsQ.data) ?? FALLBACK_BIN_SIZES;
+  const chosenBin = isWaste ? defaultBinSize(binSizes, binSize) : "";
   const liveKey = quoteInputKey({
     service: svc,
     pickup,
@@ -151,6 +157,8 @@ function BookInner() {
     wasteDescription: isWaste ? wasteDescription : null,
     wasteCategory: isWaste ? wasteCategory : null,
     promoCode: isWaste ? promo : null,
+    binSize: isWaste && chosenBin ? chosenBin : null,
+    binCount: isWaste ? binCount : null,
   });
 
   const refreshQuote = useCallback(
@@ -163,6 +171,8 @@ function BookInner() {
         wasteDescription,
         wasteCategory,
         promoCode: promo,
+        binSize: svc === "waste-bin" && chosenBin ? chosenBin : null,
+        binCount: svc === "waste-bin" ? binCount : null,
       });
       if (!body) {
         setQuote(null);
@@ -182,13 +192,19 @@ function BookInner() {
         return next;
       } catch (e) {
         if (n !== quoteReq.current) return null;
-        setQuoteErr(errorMessage(e));
+        if (e instanceof ApiError && e.status === 400 && e.code === "bin_size_invalid") {
+          // That size is no longer offered: reload the list and fall back to the default size.
+          setBinSize("");
+          setQuote(null);
+          setQuoteErr("That bin size isn't available any more. We've refreshed the list — please choose a size.");
+          binsQ.reload();
+        } else setQuoteErr(errorMessage(e));
         return null;
       } finally {
         if (n === quoteReq.current) setQuoteBusy(false);
       }
     },
-    [svc, pickup, dropoff, weight, wasteDescription, wasteCategory, promo, toast],
+    [svc, pickup, dropoff, weight, wasteDescription, wasteCategory, promo, toast, chosenBin, binCount],
   );
 
   useEffect(() => {
@@ -377,7 +393,7 @@ function BookInner() {
         </Card>
 
         <div className="mt-3">
-          <PriceDetails quote={quote} busy={quoteBusy} error={quoteErr} onRetry={() => void refreshQuote("retry")} held={left > 0 ? `Price held for ${fmtLeft(left)}` : "Price expired — confirming fetches a new one"} heldUrgent={left < 60} />
+          <PriceDetails quote={quote} busy={quoteBusy} error={quoteErr} binsLabel={isWaste ? binSummary(quote?.bin_count ?? binCount, quote?.bin_size || chosenBin, binSizes) : ""} onRetry={() => void refreshQuote("retry")} held={left > 0 ? `Price held for ${fmtLeft(left)}` : "Price expired — confirming fetches a new one"} heldUrgent={left < 60} />
         </div>
         {needsConfirm && <Notice tone="gold" className="mt-3">Please confirm the new price before we book.</Notice>}
 
@@ -522,6 +538,42 @@ function BookInner() {
                 );
               })}
             </div>
+            <div className="mt-4" data-testid="bin-size-picker">
+              <p className="mb-2 text-sm font-semibold text-brand-900">Bin size</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Bin size">
+                {binSizes.map((size) => {
+                  const on = size.key === chosenBin;
+                  const litres = binCapacityLabel(size);
+                  return (
+                    <button
+                      key={size.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      data-testid={`bin-size-${size.key}`}
+                      onClick={() => { setBinSize(size.key); setQuoteErr(null); }}
+                      className={`rounded-2xl p-3 text-left ring-1 ${on ? "bg-emerald-50 ring-2 ring-emerald-600" : "bg-white ring-line"}`}
+                    >
+                      <span className="block text-sm font-bold text-brand-900">{size.name}</span>
+                      {litres && <span className="block text-xs text-muted">{litres}</span>}
+                      {size.price_ghs && <span className="mt-1 block text-xs font-semibold text-brand-800">{money(size.price_ghs)} per bin</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-3 flex items-center justify-between">
+                <span className="text-sm font-semibold text-brand-900" id="bin-count-label">Number of bins</span>
+                <div className="flex items-center gap-3" role="group" aria-labelledby="bin-count-label">
+                  <button type="button" aria-label="Fewer bins" disabled={binCount <= MIN_BIN_COUNT} onClick={() => setBinCount((n) => clampBinCount(n - 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-brand-800 disabled:opacity-40" data-testid="bin-count-minus">
+                    <Minus className="h-5 w-5" />
+                  </button>
+                  <span className="w-6 text-center text-lg font-extrabold text-brand-900" aria-live="polite" data-testid="bin-count">{binCount}</span>
+                  <button type="button" aria-label="More bins" disabled={binCount >= MAX_BIN_COUNT} onClick={() => setBinCount((n) => clampBinCount(n + 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-brand-800 disabled:opacity-40" data-testid="bin-count-plus">
+                    <Plus className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+            </div>
             <a href="/account/recurring" className="mt-3 flex items-center text-sm font-semibold text-brand-700">
               Want a weekly pickup? Set up a repeat booking <ChevronRight className="h-4 w-4" />
             </a>
@@ -663,7 +715,7 @@ function BookInner() {
 
       <div className="pb-safe fixed inset-x-0 bottom-16 z-[950] border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:bottom-0 lg:left-64">
         <div className="mx-auto max-w-lg space-y-2 lg:max-w-3xl">
-          <PriceDetails quote={quote} busy={quoteBusy} error={quoteErr} onRetry={() => void refreshQuote("retry")} />
+          <PriceDetails quote={quote} busy={quoteBusy} error={quoteErr} binsLabel={isWaste ? binSummary(quote?.bin_count ?? binCount, quote?.bin_size || chosenBin, binSizes) : ""} onRetry={() => void refreshQuote("retry")} />
           <Button size="lg" block onClick={seePrice} loading={quoteBusy} disabled={!!svcCfg && !svcCfg.bookable} data-testid="see-price">
             {t("book.seePrice")}
           </Button>
@@ -673,8 +725,8 @@ function BookInner() {
   );
 }
 
-function PriceDetails(props: { quote: PriceQuote | null; busy: boolean; error: string | null; onRetry: () => void; held?: string; heldUrgent?: boolean }) {
-  const { quote, busy, error, onRetry, held, heldUrgent } = props;
+function PriceDetails(props: { quote: PriceQuote | null; busy: boolean; error: string | null; onRetry: () => void; held?: string; heldUrgent?: boolean; binsLabel?: string }) {
+  const { quote, busy, error, onRetry, held, heldUrgent, binsLabel } = props;
   const { t } = useT();
   if (!quote && error) {
     return (
@@ -690,6 +742,12 @@ function PriceDetails(props: { quote: PriceQuote | null; busy: boolean; error: s
   const source = routeSourceLabel(quote.breakdown.source);
   return (
     <Card className={`space-y-2 ${busy ? "opacity-70" : ""}`} aria-label="Price" data-testid="live-fare">
+      {binsLabel && (
+        <div className="flex justify-between text-[15px]" data-testid="quote-bins">
+          <span className="text-muted">Bins</span>
+          <span className="text-right font-semibold">{binsLabel}</span>
+        </div>
+      )}
       {quoteRows(quote).map((row) => (
         <div key={row.key} className="flex justify-between text-[15px]">
           <span className="text-muted">{row.label}</span>

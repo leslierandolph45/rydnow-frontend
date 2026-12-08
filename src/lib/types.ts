@@ -107,6 +107,10 @@ export type PriceQuoteRequest = {
   waste_description?: string;
   waste_category?: string;
   promo_code?: string;
+  /** Waste: key of an active bin size from GET /pricing/waste-bins/. */
+  bin_size?: string;
+  /** Waste: 1 to 20. */
+  bin_count?: number;
 };
 export type AppliedMultiplier = { name: string; value: string };
 export type PriceBreakdown = {
@@ -133,6 +137,8 @@ export type PriceQuote = {
   /** Echoed by the waste quote. Omitted for rides and parcels. */
   waste_category?: string;
   waste_description?: string;
+  bin_count?: number;
+  bin_size?: string;
 };
 
 export type RiderInfo = { first_name: string; rider_code: string; plate_number: string; bike: string; rating: number | null; completed_trips: number; photo_url: string | null };
@@ -194,6 +200,9 @@ export type Booking = {
   promo_code?: string;
   waste_description?: string;
   waste_category?: string;
+  /** Waste: bins and bin size key, when the server sends them. */
+  bin_count?: number | null;
+  bin_size?: string;
   loading_proof?: WasteProof | null;
   /** Set once the trip's disposal proof is accepted. */
   disposal?: { at: string | null; latitude: number; longitude: number; site_name?: string | null; photo_url: string } | null;
@@ -468,6 +477,9 @@ export type Offer = {
   details: Record<string, unknown>;
   stops?: { order: number; address: string; lat: number | null; lng: number | null; landmark: string }[];
   seconds_left: number;
+  /** Waste offers: bins and bin size key (top-level on the offer). */
+  bin_count?: number | null;
+  bin_size?: string;
 };
 export type RiderWalletSummary = {
   balance: string;

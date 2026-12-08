@@ -7,6 +7,7 @@ import { buildOnboarding, DOC_LABEL, missingProfileFields, SERVICE_DOCUMENTS, se
 import type { ProfileInput } from "./rider-onboarding";
 import { coordsFromOsmId, encodeOsmPlaceId } from "./place";
 import type * as T from "./types";
+import { FALLBACK_BIN_SIZES } from "./bins";
 import { disposalDecision, inferWasteCategory, isWasteCategory, normaliseWasteDescription, offersPaused, tripLocksShift, wasteDescriptionError } from "./waste";
 
 type Q = Record<string, string | number | boolean | undefined | null>;

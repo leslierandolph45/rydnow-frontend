@@ -13,6 +13,7 @@ import { Badge, Button, Card, ErrorState, Notice, Skeleton, Stars, TopBar } from
 import { api } from "@/lib/api";
 import { mapsLink, money, PAYMENT_LABEL, service } from "@/lib/format";
 import type { Booking, Receipt } from "@/lib/types";
+import { binSummary, parseBinSizes } from "@/lib/bins";
 import { wasteCategoryLabel, wasteCategoryOf, wasteDescriptionOf } from "@/lib/waste";
 
 function PinEntry({ label, hint, onSubmit, busy }: { label: string; hint: string; onSubmit: (pin: string) => void; busy: boolean }) {
@@ -69,12 +70,15 @@ export default function RiderJob() {
     return () => clearInterval(t);
   }, [activeJob, id]);
 
+  const isWaste = b?.service_type === "waste-bin";
+  const binsQ = useQuery(() => api.pricing.wasteBins(), [], { enabled: isWaste });
+
   if (q.loading) return <Skeleton className="mt-3 h-80 rounded-3xl" />;
   if (q.error || !b) return <ErrorState message={q.error || "Job not found."} onRetry={q.reload} />;
 
   const started = !!b.trip_started;
   const isParcel = b.service_type === "parcel";
-  const isWaste = b.service_type === "waste-bin";
+  const binsLabel = isWaste ? binSummary(b.bin_count ?? b.details?.bin_count, b.bin_size || b.details?.bin_size, parseBinSizes(binsQ.data) ?? []) : "";
   const wasteText = wasteDescriptionOf(b);
   const wasteKind = wasteCategoryLabel(wasteCategoryOf(b));
   const needHandover = isParcel && !b.handover_verified;
@@ -253,6 +257,9 @@ export default function RiderJob() {
                   {wasteText}
                   {wasteKind ? <span className="text-muted"> · {wasteKind}</span> : null}
                 </p>
+              )}
+              {isWaste && binsLabel && (
+                <p className="mt-2 text-sm font-semibold text-brand-900" data-testid="job-bins">{binsLabel}</p>
               )}
               {b.notes && <p className="mt-1 rounded-xl bg-gold-50 px-3 py-2 text-sm">“{b.notes}”</p>}
             </div>

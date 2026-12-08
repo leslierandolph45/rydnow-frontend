@@ -2,6 +2,7 @@
 // POST /api/pricing/quote/ and how to show the amounts the server returned.
 import type { PriceQuote, PriceQuoteRequest, PricingService } from "./types.ts";
 import { isWasteCategory, normaliseWasteDescription, wasteDescriptionError } from "./waste.ts";
+import { clampBinCount } from "./bins.ts";
 
 export const QUOTE_DEBOUNCE_MS = 600;
 
@@ -34,6 +35,9 @@ export type QuoteInputs = {
   wasteDescription?: string | null;
   wasteCategory?: string | null;
   promoCode?: string | null;
+  /** Waste bin size key and count (1-20). */
+  binSize?: string | null;
+  binCount?: number | null;
 };
 
 export function toPricingService(service: string): PricingService | null {
@@ -62,6 +66,9 @@ export function buildQuoteRequest(input: QuoteInputs): PriceQuoteRequest | null 
     if (category && isWasteCategory(category)) body.waste_category = category;
     const promo = input.promoCode?.trim();
     if (promo) body.promo_code = promo;
+    const binSize = (input.binSize ?? "").trim().toLowerCase();
+    if (binSize) body.bin_size = binSize;
+    if (input.binCount != null && Number.isFinite(input.binCount)) body.bin_count = clampBinCount(input.binCount);
     return body;
   }
   const dropoff = coords(input.dropoff ?? null);

@@ -13,6 +13,7 @@ import { useT } from "@/lib/i18n";
 import { ACTION_HREF, ACTION_LABEL, actionForCode } from "@/lib/rider";
 import { isStepDone, serviceTripReason } from "@/lib/rider-onboarding";
 import type { Offer } from "@/lib/types";
+import { binSummary, parseBinSizes } from "@/lib/bins";
 import { collectedJobCount, normaliseTripStatus, offersPaused, tripLocksShift, wasteDescriptionOf } from "@/lib/waste";
 
 function OfferCard({ offer, total, onAccept, onDecline, busy }: { offer: Offer; total: number; onAccept: () => void; onDecline: () => void; busy: string | null }) {
@@ -24,6 +25,8 @@ function OfferCard({ offer, total, onAccept, onDecline, busy }: { offer: Offer; 
     return () => clearInterval(id);
   }, [offer.id, offer.seconds_left]);
   const meta = service(offer.service_type);
+  const binsQ = useQuery(() => api.pricing.wasteBins(), [], { enabled: offer.service_type === "waste-bin" });
+  const binsLabel = binSummary(offer.bin_count ?? offer.details?.bin_count, offer.bin_size || offer.details?.bin_size, parseBinSizes(binsQ.data) ?? []);
   const dist = offer.estimated_distance_km ?? (offer.distance_km ? Number(offer.distance_km) : null);
   return (
     <div className="fixed inset-0 z-[1600] flex items-end justify-center bg-brand-900/50 backdrop-blur-[2px] sm:items-center" role="alertdialog" aria-modal="true" aria-labelledby="offer-title">
@@ -72,7 +75,7 @@ function OfferCard({ offer, total, onAccept, onDecline, busy }: { offer: Offer; 
             {wasteDescriptionOf(offer)}
           </p>
         ) : null}
-        {offer.service_type === "waste-bin" && offer.details?.bin_count ? <Badge tone="green" className="mt-3">{String(offer.details.bin_count)} bin(s)</Badge> : null}
+        {offer.service_type === "waste-bin" && binsLabel ? <Badge tone="green" className="mt-3" data-testid="offer-bins">{binsLabel}</Badge> : null}
         <div className="mt-5 grid grid-cols-[1fr_2fr] gap-2">
           <Button variant="secondary" size="lg" onClick={onDecline} loading={busy === "decline"} disabled={!!busy}>
             {t("rider.decline")}
