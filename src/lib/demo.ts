@@ -140,7 +140,6 @@ type State = {
   prefs: T.Prefs;
   customerProfile: T.CustomerProfile;
   riderProfile: T.RiderProfile;
-  pinSet: boolean;
   docs: T.RiderDoc[];
   quals: Record<string, QualRec>;
   momoNumber: string;
@@ -280,7 +279,6 @@ function seed(): State {
     prefs: { marketing_email: true, marketing_sms: false, marketing_push: true, whatsapp_opt_in: false, unsubscribed_at: null },
     customerProfile: { role: "customer", full_name: "Ama Mensah", phone: "+233201111111", email: "ama@example.com", preferred_language: "en", referral_code: "AMA5K2", photo_url: null, total_bookings: 14, rating_average: 4.8, outstanding_fees: "0.00" },
     riderProfile: { role: "rider", id: "demo-rider", rider_code: "RYD-K0F1", phone: "+233202222222", full_name: "Kofi Asante", preferred_language: "en", date_of_birth: "1994-03-12", gender: "male", ghana_card_number: "GHA-7********-3", city: "Accra", address: "Madina, Zongo Junction", emergency_contact_name: "Akua Asante", emergency_contact_phone: "+233244555111", emergency_contact_relationship: "Wife", motorbike_model: "Haojue HJ125", motorbike_plate_number: "M-24-GR 4471", motorbike_color: "Red", motorbike_year: 2022, license_number: "DL-4471-22", license_expiry_date: "2027-11-30", photo_url: DEMO_PHOTO, momo_network: "mtn", momo_number_masked: "******4987", momo_account_name: "Kofi Asante", profile_missing_fields: [], profile_completion: 100 },
-    pinSet: true,
     docs: [
       { id: 1, document_type: "ghana_card_front", file: "", document_number: "", expiry_date: null, status: "approved", notes: "", uploaded_at: ago(60 * 24 * 40) },
       { id: 2, document_type: "selfie", file: "", document_number: "", expiry_date: null, status: "approved", notes: "", uploaded_at: ago(60 * 24 * 40) },
@@ -1388,7 +1386,7 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     const pts = LANDMARKS.map((l, i) => ({ lat: l.lat!, lng: l.lng!, count: [18, 14, 22, 9, 12, 7, 16][i]! }));
     out = { hours: Number(query.hours || 3), cell_degrees: 0.02, points: pts, total: pts.reduce((a, p) => a + p.count, 0) } satisfies T.Heatmap;
   } else if (path === "/rider/announcements/") out = [{ id: 1, title: "Free helmet check this Saturday", body: "Bring your helmet to the Madina hub between 9am and 1pm for a free safety check and a new visor.", audience: "riders", published_at: ago(60 * 20), service_key: "" }, { id: 2, title: "Christmas demand bonus", body: "Complete 40 trips between 20 and 27 December to earn a GH₵60 bonus. Bonus rules are set by Rydnow and may change.", audience: "riders", published_at: ago(60 * 48), service_key: "okada" }];
-  else if (path === "/rider/wallet/summary/") out = { balance: money(s.riderWallet), held_balance: "0.00", withdrawable: money(Math.max(0, s.riderWallet - 50)), currency: "GHS", required_deposit: "50.00", deposit_shortfall: money(Math.max(0, 50 - s.riderWallet)), job_eligible: s.riderWallet >= 50, issues: s.riderWallet >= 50 ? [] : ["balance_below_minimum"], pin_set: s.pinSet, payout_account: s.riderProfile.momo_number_masked, is_frozen: false, instant_payout_threshold: "200.00", min_withdrawal: "5.00", max_withdrawal: "1000.00", daily_withdrawal_limit: "1000.00", max_withdrawals_per_day: 3, security_cooldown_hours: 24, deposit_hold_hours: 24, payout_method: "mobile_money", payout_provider: s.riderProfile.momo_network, payout_account_name: s.riderProfile.momo_account_name } satisfies T.RiderWalletSummary;
+  else if (path === "/rider/wallet/summary/") out = { balance: money(s.riderWallet), held_balance: "0.00", withdrawable: money(Math.max(0, s.riderWallet - 50)), currency: "GHS", required_deposit: "50.00", deposit_shortfall: money(Math.max(0, 50 - s.riderWallet)), job_eligible: s.riderWallet >= 50, issues: s.riderWallet >= 50 ? [] : ["balance_below_minimum"], payout_account: s.riderProfile.momo_number_masked, payout_account_last4: s.riderProfile.momo_number_masked.slice(-4), payout_recipient_status: s.riderProfile.momo_number_masked ? "active" : "", is_frozen: false, instant_payout_threshold: "200.00", min_withdrawal: "5.00", max_withdrawal: "1000.00", daily_withdrawal_limit: "1000.00", max_withdrawals_per_day: 3, security_cooldown_hours: 24, deposit_hold_hours: 24, payout_method: "mobile_money", payout_provider: s.riderProfile.momo_network, payout_account_name: s.riderProfile.momo_account_name } satisfies T.RiderWalletSummary;
   else if (path === "/rider/wallet/transactions/") out = { results: s.riderTx };
   else if (path === "/rider/wallet/withdrawals/history/") out = { results: s.withdrawals };
   else if (path === "/rider/wallet/deposits/") {
@@ -1398,7 +1396,6 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     out = intent(amt, "momo", "rider_deposit");
   } else if (path === "/rider/wallet/withdrawals/") {
     const amt = Number(b.amount);
-    if (String(b.pin) !== "147258") fail(400, "Incorrect PIN. (Demo PIN is 147258.)", "invalid_pin");
     if (amt > s.riderWallet - 50) fail(400, `You can withdraw up to ${money(Math.max(0, s.riderWallet - 50))} GHS now. Your 50.00 security deposit stays protected.`, "insufficient_withdrawable");
     s.riderWallet -= amt;
     const instant = amt <= 200;
@@ -1406,9 +1403,8 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     s.withdrawals.unshift(wd);
     s.riderTx.unshift({ id: ++s.seq, reference: wd.reference, type: "withdrawal", direction: "debit", amount: money(amt), balance_after: money(s.riderWallet), description: "Payout to MTN ******4987", created_at: iso() });
     out = wd;
-  } else if (path === "/rider/wallet/pin/") {
-    s.pinSet = true;
-    out = { pin_set: true };
+  } else if (path === "/rider/wallet/payout-account/retry/") {
+    out = { payout_account: s.riderProfile.momo_number_masked, payout_account_last4: s.riderProfile.momo_number_masked.slice(-4), payout_provider: s.riderProfile.momo_network, payout_account_name: s.riderProfile.momo_account_name, payout_recipient_status: "active", payout_recipient_error: "" };
   } else if (path === "/rider/wallet/payout-account/") {
     const provider = String(b.provider || "");
     const network = provider === "airteltigo" ? "at" : provider === "vodafone" ? "telecel" : provider;
@@ -1421,7 +1417,7 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     s.momoNumber = num;
     s.riderProfile.momo_number_masked = `******${num.slice(-4)}`;
     syncProfile(s);
-    out = { payout_account: s.riderProfile.momo_number_masked };
+    out = { payout_account: s.riderProfile.momo_number_masked, payout_account_last4: num.slice(-4), payout_provider: network, payout_account_name: name, payout_recipient_status: "active", payout_recipient_error: "" };
   }
   else fail(404, `Demo mode has no data for ${path}`);
 

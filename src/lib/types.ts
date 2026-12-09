@@ -490,8 +490,10 @@ export type RiderWalletSummary = {
   deposit_shortfall: string;
   job_eligible: boolean;
   issues: string[];
-  pin_set: boolean;
   payout_account: string;
+  payout_account_last4?: string;
+  payout_recipient_status?: "" | "pending" | "active" | "failed";
+  payout_recipient_error?: string;
   is_frozen: boolean;
   instant_payout_threshold: string;
   min_withdrawal: string;
@@ -504,6 +506,7 @@ export type RiderWalletSummary = {
   payout_provider: string;
   payout_account_name: string;
 };
+export type RiderPayoutAccount = Pick<RiderWalletSummary, "payout_account" | "payout_account_last4" | "payout_recipient_status" | "payout_recipient_error" | "payout_provider" | "payout_account_name">;
 export type Withdrawal = { id: number; reference: string; amount: string; fee: string; net_amount: string; status: string; method: string; account_name: string; account_number: string; requested_at: string; processed_at: string | null; failure_reason: string };
 export type Earnings = { period: string; start: string; end: string; trips: number; gross_earnings: string; bonuses: string; commission: string; commission_rate?: string; effective_commission_rate?: string; net_earnings: string };
 export type Goal = { id: number; period: string; period_start: string; period_end: string; target_trips: number; target_earnings: string; trips_done: number; earnings_done: string; reached_at: string | null };

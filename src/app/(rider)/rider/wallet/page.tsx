@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownToLine, ArrowUpFromLine, KeyRound, Lock, Smartphone, Zap } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Lock, Smartphone, Zap } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { TxList } from "@/components/TxList";
@@ -9,15 +9,8 @@ import { Badge, Button, Card, ErrorState, Field, Input, ListSkeleton, Notice, Se
 import { api, errorMessage } from "@/lib/api";
 import { dateTime, momoProvider, money, NETWORK_LABEL, normalisePhone, shownNetwork, uuid } from "@/lib/format";
 import { isStepDone } from "@/lib/rider-onboarding";
+import { linkNote, maskedAccount, payoutSaved } from "@/lib/rider-payout";
 import type { OnboardingStep, RiderWalletSummary } from "@/lib/types";
-
-function PinInput({ value, onChange, label, id }: { value: string; onChange: (v: string) => void; label: string; id: string }) {
-  return (
-    <Field label={label} htmlFor={id}>
-      <Input id={id} type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))} className="text-center font-mono text-2xl tracking-[0.5em]" />
-    </Field>
-  );
-}
 
 function depositNote(s: RiderWalletSummary, step?: OnboardingStep) {
   if (step && isStepDone(step)) return null;
@@ -35,7 +28,7 @@ function WalletInner() {
   const wd = useQuery(() => api.rider.withdrawals(), []);
   const onboard = useQuery(() => api.rider.onboarding(), []);
   const [tab, setTab] = useState<"activity" | "payouts">("activity");
-  const [sheet, setSheet] = useState<null | "deposit" | "withdraw" | "pin" | "account">(null);
+  const [sheet, setSheet] = useState<null | "deposit" | "withdraw" | "account">(null);
   const [busy, setBusy] = useState(false);
   // deposit
   const [amount, setAmount] = useState("");
@@ -43,12 +36,8 @@ function WalletInner() {
   const [phone, setPhone] = useState("");
   // withdraw
   const [wAmount, setWAmount] = useState("");
-  const [pin, setPin] = useState("");
   const idem = useRef(uuid());
-  // pin / account
-  const [cur, setCur] = useState("");
-  const [newPin, setNewPin] = useState("");
-  const [newPin2, setNewPin2] = useState("");
+  // payout account
   const [accName, setAccName] = useState("");
   const [accNum, setAccNum] = useState("");
   const [accNet, setAccNet] = useState("mtn");
@@ -63,7 +52,7 @@ function WalletInner() {
     } else if (sp.get("setup")) {
       if (s.payout_account_name) setAccName(s.payout_account_name);
       if (s.payout_provider) setAccNet(shownNetwork(s.payout_provider, config?.momo_networks ?? []));
-      setSheet(s.pin_set ? "account" : "pin");
+      setSheet("account");
     }
   }, [s, sp, config]);
 
@@ -103,26 +92,56 @@ function WalletInner() {
     }
   }
   async function withdraw() {
-    if (!(Number(wAmount) > 0) || pin.length !== 6) return toast("error", "Enter the amount and your 6-digit PIN.");
-    const ok = await go(() => api.rider.withdraw({ amount: wAmount, pin, idempotency_key: idem.current }), Number(wAmount) <= Number(s?.instant_payout_threshold ?? 0) ? "Payout sent to your MoMo" : "Payout requested — we'll review it shortly");
+    if (!(Number(wAmount) > 0)) return toast("error", "Enter the amount to cash out.");
+    const ok = await go(() => api.rider.withdraw({ amount: wAmount, idempotency_key: idem.current }), Number(wAmount) <= Number(s?.instant_payout_threshold ?? 0) ? "Payout sent to your MoMo" : "Payout requested — we'll review it shortly");
     if (ok) {
       idem.current = uuid();
-      setPin("");
       setWAmount("");
     }
   }
-  async function savePin() {
-    if (newPin.length !== 6 || newPin !== newPin2) return toast("error", "Enter the same 6-digit PIN twice.");
-    await go(() => api.rider.setPin(newPin, s?.pin_set ? cur : undefined), "PIN saved");
-    setCur("");
-    setNewPin("");
-    setNewPin2("");
+  function openAccount() {
+    if (s?.payout_account_name) setAccName(s.payout_account_name);
+    if (s?.payout_provider) setAccNet(shownNetwork(s.payout_provider, config?.momo_networks ?? []));
+    setAccNum("");
+    setSheet("account");
   }
+  /** Save, reload the account from the server, and only say "saved" if the server kept it. */
   async function saveAccount() {
     const num = normalisePhone(accNum);
-    if (!accName.trim() || !num || pin.length !== 6) return toast("error", "Fill in the name, MoMo number and your PIN.");
-    await go(() => api.rider.setPayoutAccount({ account_name: accName.trim(), account_number: "0" + num.slice(4), provider: momoProvider(accNet), pin }), "Payout account saved");
-    setPin("");
+    if (!accName.trim() || !num) return toast("error", "Fill in the name on the account and the MoMo number.");
+    const sent = { account_name: accName.trim(), account_number: "0" + num.slice(4), provider: momoProvider(accNet) };
+    setBusy(true);
+    try {
+      await api.rider.setPayoutAccount(sent);
+      const fresh = await api.rider.wallet();
+      w.setData(fresh);
+      onboard.reload();
+      if (!payoutSaved(sent, fresh)) {
+        toast("error", "Your payout account wasn't saved. Please try again.");
+        return;
+      }
+      setSheet(null);
+      setAccNum("");
+      toast("success", `Payout account saved: ${maskedAccount(fresh)}`);
+      if (fresh.payout_recipient_status === "failed") toast("info", "We couldn't link it with the payment provider yet. Tap Retry on your payout account.");
+    } catch (e) {
+      toast("error", errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function retryLink() {
+    setBusy(true);
+    try {
+      await api.rider.retryPayoutAccount();
+      const fresh = await api.rider.wallet();
+      w.setData(fresh);
+      toast(fresh.payout_recipient_status === "active" ? "success" : "error", fresh.payout_recipient_status === "active" ? "Payout account linked" : "Still couldn't link it. Please try again later.");
+    } catch (e) {
+      toast("error", errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const instant = Number(wAmount) > 0 && Number(wAmount) <= Number(s?.instant_payout_threshold ?? 0);
@@ -164,7 +183,7 @@ function WalletInner() {
               >
                 <ArrowDownToLine className="h-5 w-5" /> Top up
               </Button>
-              <Button variant="secondary" onClick={() => setSheet(!s.pin_set ? "pin" : !s.payout_account ? "account" : "withdraw")} data-testid="cash-out">
+              <Button variant="secondary" onClick={() => (!s.payout_account ? openAccount() : setSheet("withdraw"))} data-testid="cash-out">
                 <ArrowUpFromLine className="h-5 w-5" /> Cash out
               </Button>
             </div>
@@ -173,30 +192,26 @@ function WalletInner() {
           {s.is_frozen && <Notice tone="red" className="mt-3">Your wallet is on hold. Please contact support.</Notice>}
 
           <Card className="mt-4 divide-y divide-line p-0">
-            <button type="button" onClick={() => {
-              if (s.payout_account_name) setAccName(s.payout_account_name);
-              if (s.payout_provider) setAccNet(shownNetwork(s.payout_provider, config?.momo_networks ?? []));
-              setSheet("account");
-            }} className="flex min-h-16 w-full items-center gap-3 px-4 text-left">
+            <div className="flex min-h-16 w-full items-center gap-3 px-4 py-3">
               <Smartphone className="h-5 w-5 text-brand-700" />
               <span className="flex-1">
                 <span className="block font-semibold">Payout account</span>
-                <span className="block text-xs text-muted">{s.payout_account ? `${s.payout_account_name || ""} ${s.payout_account}` : "Not set up yet"}</span>
+                <span className="block text-sm text-ink" data-testid="saved-payout">{maskedAccount(s) ? `${maskedAccount(s)}${s.payout_account_name ? ` · ${s.payout_account_name}` : ""}` : "Not set up yet"}</span>
+                {linkNote(s) && <span className={`block text-xs ${linkNote(s)!.tone === "ok" ? "text-brand-700" : "text-gold-700"}`}>{linkNote(s)!.text}</span>}
               </span>
-              <span className="text-sm font-semibold text-brand-700">{s.payout_account ? "Change" : "Set up"}</span>
-            </button>
-            <button type="button" onClick={() => setSheet("pin")} className="flex min-h-16 w-full items-center gap-3 px-4 text-left">
-              <KeyRound className="h-5 w-5 text-brand-700" />
-              <span className="flex-1">
-                <span className="block font-semibold">Wallet PIN</span>
-                <span className="block text-xs text-muted">{s.pin_set ? "Set — needed for every payout" : "Create a 6-digit PIN to cash out"}</span>
-              </span>
-              <span className="text-sm font-semibold text-brand-700">{s.pin_set ? "Change" : "Create"}</span>
-            </button>
+              {s.payout_recipient_status === "failed" && (
+                <Button size="sm" variant="secondary" loading={busy} onClick={() => void retryLink()}>
+                  Retry
+                </Button>
+              )}
+              <button type="button" onClick={openAccount} className="text-sm font-semibold text-brand-700" data-testid="edit-payout">
+                {s.payout_account ? "Edit" : "Set up"}
+              </button>
+            </div>
           </Card>
           <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
             <Zap className="h-3.5 w-3.5 text-gold-600" /> Payouts up to {money(s.instant_payout_threshold)} are sent instantly.
-            {s.security_cooldown_hours ? ` After a PIN or account change, payouts pause for ${s.security_cooldown_hours} h.` : ""}
+            {s.security_cooldown_hours ? ` After you change your payout account, payouts pause for ${s.security_cooldown_hours} h.` : ""}
           </p>
         </>
       )}
@@ -252,7 +267,7 @@ function WalletInner() {
       <Sheet open={sheet === "withdraw"} onClose={() => setSheet(null)} title="Cash out" footer={<Button block size="lg" loading={busy} onClick={() => void withdraw()} data-testid="confirm-withdraw">{instant ? "Send now" : "Request payout"}</Button>}>
         <div className="space-y-3 pb-2">
           <Notice>
-            Available: <b>{money(s?.withdrawable)}</b> · to {s?.payout_account}
+            Available: <b>{money(s?.withdrawable)}</b> · to {maskedAccount(s ?? {})}
           </Notice>
           <Field label="Amount (GH₵)" htmlFor="wa" hint={s ? `Min ${money(s.min_withdrawal)} · max ${money(s.max_withdrawal)} per payout` : undefined}>
             <Input id="wa" inputMode="decimal" value={wAmount} onChange={(e) => setWAmount(e.target.value.replace(/[^\d.]/g, ""))} />
@@ -260,30 +275,12 @@ function WalletInner() {
           <button type="button" className="text-sm font-semibold text-brand-700" onClick={() => setWAmount(s?.withdrawable ?? "")}>
             Use full amount
           </button>
-          <PinInput id="wp" label="Wallet PIN" value={pin} onChange={setPin} />
           {Number(wAmount) > 0 && <p className="flex items-center gap-1 text-sm text-muted">{instant ? <><Zap className="h-4 w-4 text-gold-600" /> Arrives in minutes</> : <><Lock className="h-4 w-4" /> Larger payouts are checked by our team first</>}</p>}
         </div>
       </Sheet>
 
-      <Sheet open={sheet === "pin"} onClose={() => setSheet(null)} title={s?.pin_set ? "Change wallet PIN" : "Create wallet PIN"} footer={<Button block size="lg" loading={busy} onClick={() => void savePin()}>Save PIN</Button>}>
+      <Sheet open={sheet === "account"} onClose={() => setSheet(null)} title="Payout account" footer={<Button block size="lg" loading={busy} onClick={() => void saveAccount()}>Save account</Button>}>
         <div className="space-y-3 pb-2">
-          <p className="text-sm text-muted">6 digits. Avoid easy ones like 123456 or your birthday.</p>
-          {s?.pin_set && <PinInput id="cp" label="Current PIN" value={cur} onChange={setCur} />}
-          <PinInput id="np" label="New PIN" value={newPin} onChange={setNewPin} />
-          <PinInput id="np2" label="Repeat new PIN" value={newPin2} onChange={setNewPin2} />
-        </div>
-      </Sheet>
-
-      <Sheet open={sheet === "account"} onClose={() => setSheet(null)} title="Payout account" footer={<Button block size="lg" loading={busy} onClick={() => void saveAccount()} disabled={!s?.pin_set}>Save account</Button>}>
-        <div className="space-y-3 pb-2">
-          {!s?.pin_set && (
-            <Notice tone="gold">
-              Create your wallet PIN first.{" "}
-              <button className="font-bold underline" onClick={() => setSheet("pin")}>
-                Create PIN
-              </button>
-            </Notice>
-          )}
           <div className="grid grid-cols-3 gap-2">
             {(config?.momo_networks ?? []).map((n) => (
               <button key={n.key} type="button" onClick={() => setAccNet(n.key)} aria-pressed={accNet === n.key} className={`h-11 rounded-xl text-sm font-semibold ring-1 ${accNet === n.key ? "bg-gold-400 ring-gold-500" : "bg-surface ring-line"}`}>
@@ -295,9 +292,8 @@ function WalletInner() {
             <Input id="an" value={accName} onChange={(e) => setAccName(e.target.value)} />
           </Field>
           <Field label="MoMo number" htmlFor="anum">
-            <Input id="anum" type="tel" inputMode="tel" value={accNum} onChange={(e) => setAccNum(e.target.value)} />
+            <Input id="anum" type="tel" inputMode="tel" value={accNum} onChange={(e) => setAccNum(e.target.value)} placeholder={maskedAccount(s ?? {}) ? `Saved: ${maskedAccount(s ?? {})}. Enter the number again to change it.` : "024 000 0000"} />
           </Field>
-          <PinInput id="ap" label="Wallet PIN" value={pin} onChange={setPin} />
           <p className="text-xs text-muted">This is where your trip earnings are sent. Saving it completes the mobile money step on your checklist. For your safety, payouts pause for a short time after you change this.</p>
         </div>
       </Sheet>
