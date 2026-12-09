@@ -364,6 +364,7 @@ export const api = {
   },
   publicTrack: (token: string) => request<T.PublicTrack>("GET", `/track/${encodeURIComponent(token)}/`, { anon: true }),
   payments: {
+    status: (ref: string) => post<T.PaymentIntent>(`/payments/charges/${encodeURIComponent(ref)}/status/`),
     verify: (ref: string) => post<T.PaymentIntent>(`/payments/charges/${encodeURIComponent(ref)}/verify/`),
     submit: (ref: string, b: { otp?: string; pin?: string }) => post<T.PaymentIntent>(`/payments/charges/${encodeURIComponent(ref)}/submit/`, b),
   },

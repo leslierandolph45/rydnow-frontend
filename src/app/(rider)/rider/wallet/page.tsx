@@ -10,7 +10,8 @@ import { api, errorMessage } from "@/lib/api";
 import { dateTime, momoProvider, money, NETWORK_LABEL, normalisePhone, shownNetwork, uuid } from "@/lib/format";
 import { isStepDone } from "@/lib/rider-onboarding";
 import { linkNote, maskedAccount, payoutSaved } from "@/lib/rider-payout";
-import type { OnboardingStep, RiderWalletSummary } from "@/lib/types";
+import { TOPUP_MAX_POLLS, TOPUP_POLL_MS, topupFailureText, topupStage, topupWaitingText, type TopupStage } from "@/lib/topup";
+import type { OnboardingStep, PaymentIntent, RiderWalletSummary } from "@/lib/types";
 
 function depositNote(s: RiderWalletSummary, step?: OnboardingStep) {
   if (step && isStepDone(step)) return null;
@@ -34,6 +35,8 @@ function WalletInner() {
   const [amount, setAmount] = useState("");
   const [network, setNetwork] = useState("mtn");
   const [phone, setPhone] = useState("");
+  const [pay, setPay] = useState<{ intent: PaymentIntent; stage: TopupStage; error?: string; tries: number } | null>(null);
+  const [otp, setOtp] = useState("");
   // withdraw
   const [wAmount, setWAmount] = useState("");
   const idem = useRef(uuid());
@@ -77,20 +80,71 @@ function WalletInner() {
       setBusy(false);
     }
   }
+  /** Move the top-up sheet to whatever the server says is next. Credits happen on the server only. */
+  function applyIntent(i: PaymentIntent, tries = 0) {
+    const stage = topupStage(i);
+    if (stage === "success") {
+      setPay(null);
+      setSheet(null);
+      setOtp("");
+      toast("success", "Top-up received. Your wallet is updated.");
+      reload();
+      return;
+    }
+    if (stage === "failed") {
+      setPay({ intent: i, stage, error: topupFailureText(i), tries });
+      return;
+    }
+    setPay({ intent: i, stage, tries });
+  }
   async function deposit() {
     if (!(Number(amount) > 0) || !normalisePhone(phone)) return toast("error", "Enter the amount and your MoMo number.");
     setBusy(true);
     try {
       const i = await api.rider.deposit({ amount, network, phone: normalisePhone(phone)! });
-      toast("info", i.display_text || "Approve the MoMo prompt on your phone. This checklist step completes once the top-up is paid.");
-      setSheet(null);
-      reload();
+      applyIntent(i);
     } catch (e) {
       toast("error", errorMessage(e));
     } finally {
       setBusy(false);
     }
   }
+  async function checkPayment(ref: string, tries: number) {
+    try {
+      applyIntent(await api.payments.status(ref), tries);
+    } catch {
+      // Network blip: keep waiting, the next check will try again.
+      setPay((p) => (p && p.intent.reference === ref ? { ...p, tries } : p));
+    }
+  }
+  async function sendOtp() {
+    if (!pay || !otp.trim()) return toast("error", "Enter the code you were sent.");
+    setBusy(true);
+    try {
+      applyIntent(await api.payments.submit(pay.intent.reference, pay.stage === "pin" ? { pin: otp.trim() } : { otp: otp.trim() }));
+      setOtp("");
+    } catch (e) {
+      toast("error", errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  // While the rider approves on their phone, ask the server every few seconds.
+  const waitingRef = pay?.stage === "waiting" ? pay.intent.reference : null;
+  const waitingTries = pay?.tries ?? 0;
+  useEffect(() => {
+    if (!waitingRef || waitingTries >= TOPUP_MAX_POLLS) return;
+    const t = setTimeout(() => void checkPayment(waitingRef, waitingTries + 1), TOPUP_POLL_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingRef, waitingTries]);
+  function closeDeposit() {
+    setSheet(null);
+    if (pay && pay.stage !== "success") reload();
+    setPay(null);
+    setOtp("");
+  }
+
   async function withdraw() {
     if (!(Number(wAmount) > 0)) return toast("error", "Enter the amount to cash out.");
     const ok = await go(() => api.rider.withdraw({ amount: wAmount, idempotency_key: idem.current }), Number(wAmount) <= Number(s?.instant_payout_threshold ?? 0) ? "Payout sent to your MoMo" : "Payout requested — we'll review it shortly");
@@ -245,22 +299,64 @@ function WalletInner() {
         </div>
       </div>
 
-      <Sheet open={sheet === "deposit"} onClose={() => setSheet(null)} title="Top up to receive trips" footer={<Button block size="lg" variant="gold" loading={busy} onClick={() => void deposit()}>Top up {money(amount)}</Button>}>
+      <Sheet
+        open={sheet === "deposit"}
+        onClose={closeDeposit}
+        title="Top up to receive trips"
+        footer={
+          !pay || pay.stage === "failed" ? (
+            <Button block size="lg" variant="gold" loading={busy} onClick={() => { setPay(null); void deposit(); }}>
+              {pay?.stage === "failed" ? "Try again" : `Top up ${money(amount)}`}
+            </Button>
+          ) : pay.stage === "otp" || pay.stage === "pin" ? (
+            <Button block size="lg" variant="gold" loading={busy} onClick={() => void sendOtp()}>
+              Confirm
+            </Button>
+          ) : (
+            <Button block size="lg" variant="secondary" onClick={() => void checkPayment(pay.intent.reference, pay.tries)} data-testid="check-payment">
+              I&apos;ve approved it. Check now
+            </Button>
+          )
+        }
+      >
         <div className="space-y-3 pb-2">
-          <Notice tone="gold">Cash jobs need at least {money(s?.required_deposit || onboard.data?.steps.find((st) => st.key === "deposit")?.required_amount || "50")} or the commission on that job, whichever is higher. The money stays yours.</Notice>
-          <Field label="Amount (GH₵)" htmlFor="da">
-            <Input id="da" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
-          </Field>
-          <div className="grid grid-cols-3 gap-2">
-            {(config?.momo_networks ?? []).map((n) => (
-              <button key={n.key} type="button" onClick={() => setNetwork(n.key)} aria-pressed={network === n.key} className={`h-11 rounded-xl text-sm font-semibold ring-1 ${network === n.key ? "bg-gold-400 ring-gold-500" : "bg-surface ring-line"}`}>
-                {NETWORK_LABEL[n.key]?.split(" ")[0] ?? n.label}
-              </button>
-            ))}
-          </div>
-          <Field label="MoMo number" htmlFor="dp">
-            <Input id="dp" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="024 000 0000" />
-          </Field>
+          {pay?.stage === "waiting" && (
+            <Notice tone="gold" data-testid="topup-waiting">
+              {topupWaitingText(pay.intent.amount || amount, pay.intent)}
+              {pay.tries >= TOPUP_MAX_POLLS ? " We're still waiting. Tap Check now once you've approved it." : " We'll update your wallet as soon as it's paid."}
+            </Notice>
+          )}
+          {(pay?.stage === "otp" || pay?.stage === "pin") && (
+            <>
+              <Notice tone="gold">{pay.intent.next_action?.display_text || pay.intent.display_text || (pay.stage === "pin" ? "Enter your MoMo PIN to approve the payment." : "Enter the code we sent you to approve the payment.")}</Notice>
+              <Field label={pay.stage === "pin" ? "MoMo PIN" : "Code"} htmlFor="dotp">
+                <Input id="dotp" inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} />
+              </Field>
+            </>
+          )}
+          {pay?.stage === "failed" && (
+            <Notice tone="red" data-testid="topup-failed">
+              {pay.error}
+            </Notice>
+          )}
+          {(!pay || pay.stage === "failed") && (
+            <>
+              <Notice tone="gold">Cash jobs need at least {money(s?.required_deposit || onboard.data?.steps.find((st) => st.key === "deposit")?.required_amount || "50")} or the commission on that job, whichever is higher. The money stays yours.</Notice>
+              <Field label="Amount (GH₵)" htmlFor="da">
+                <Input id="da" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
+              </Field>
+              <div className="grid grid-cols-3 gap-2">
+                {(config?.momo_networks ?? []).map((n) => (
+                  <button key={n.key} type="button" onClick={() => setNetwork(n.key)} aria-pressed={network === n.key} className={`h-11 rounded-xl text-sm font-semibold ring-1 ${network === n.key ? "bg-gold-400 ring-gold-500" : "bg-surface ring-line"}`}>
+                    {NETWORK_LABEL[n.key]?.split(" ")[0] ?? n.label}
+                  </button>
+                ))}
+              </div>
+              <Field label="MoMo number" htmlFor="dp">
+                <Input id="dp" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="024 000 0000" />
+              </Field>
+            </>
+          )}
         </div>
       </Sheet>
 

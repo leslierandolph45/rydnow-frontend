@@ -271,6 +271,9 @@ export type PaymentIntent = {
   display_text: string;
   authorization_url: string;
   access_code: string;
+  provider_status?: string;
+  settled?: boolean;
+  failure_reason?: string;
   processing_fee?: string;
   charge_amount?: string;
   total_charged?: string;
