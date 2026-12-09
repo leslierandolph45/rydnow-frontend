@@ -37,6 +37,7 @@ function WalletInner() {
   const [phone, setPhone] = useState("");
   const [pay, setPay] = useState<{ intent: PaymentIntent; stage: TopupStage; error?: string; tries: number } | null>(null);
   const [otp, setOtp] = useState("");
+  const [topupError, setTopupError] = useState("");
   // withdraw
   const [wAmount, setWAmount] = useState("");
   const idem = useRef(uuid());
@@ -100,10 +101,13 @@ function WalletInner() {
   async function deposit() {
     if (!(Number(amount) > 0) || !normalisePhone(phone)) return toast("error", "Enter the amount and your MoMo number.");
     setBusy(true);
+    setTopupError("");
     try {
       const i = await api.rider.deposit({ amount, network, phone: normalisePhone(phone)! });
       applyIntent(i);
     } catch (e) {
+      // Keep the reason in the sheet too, so it doesn't vanish with the toast.
+      setTopupError(errorMessage(e));
       toast("error", errorMessage(e));
     } finally {
       setBusy(false);
@@ -143,6 +147,7 @@ function WalletInner() {
     if (pay && pay.stage !== "success") reload();
     setPay(null);
     setOtp("");
+    setTopupError("");
   }
 
   async function withdraw() {
@@ -337,6 +342,11 @@ function WalletInner() {
           {pay?.stage === "failed" && (
             <Notice tone="red" data-testid="topup-failed">
               {pay.error}
+            </Notice>
+          )}
+          {!pay && topupError && (
+            <Notice tone="red" data-testid="topup-error">
+              {topupError}
             </Notice>
           )}
           {(!pay || pay.stage === "failed") && (
