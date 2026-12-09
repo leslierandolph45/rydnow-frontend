@@ -7,6 +7,7 @@ import { Badge, Button, Card, ErrorState, Field, Input, Notice, Section, Select,
 import { api, errorMessage } from "@/lib/api";
 import { prepareDocumentFile } from "@/lib/documents";
 import { initials, normalisePhone, prettyPhone } from "@/lib/format";
+import { EMERGENCY_KEYS, isDirty, unsavedKeys } from "@/lib/rider-profile-save";
 import { LANGUAGES } from "@/lib/i18n";
 import type { RiderProfile } from "@/lib/types";
 
@@ -58,27 +59,46 @@ export default function RiderProfilePage() {
     }
     return body;
   }
+  const fieldKeys = [...FIELDS.map((x) => x.key as string), "gender", "preferred_language"];
+  const dirty = isDirty(f, q.data as unknown as Record<string, unknown> | null, fieldKeys);
+
+  /** Save, then read the profile back from the server. The success toast only shows if the server kept the values. */
+  async function persist(key: string, body: Record<string, unknown>, successText: string, checkKeys?: readonly string[]) {
+    const sent = await run(key, () => api.profile.update(body) as Promise<RiderProfile>);
+    if (!sent) return;
+    let fresh: RiderProfile = sent;
+    try {
+      fresh = (await api.profile.get()) as RiderProfile;
+    } catch {
+      // Fall back to the save response if the reload fails.
+    }
+    q.setData(fresh);
+    void refreshMe();
+    const lost = unsavedKeys(body, fresh as unknown as Record<string, unknown>, checkKeys);
+    if (lost.length) {
+      toast("error", "Your changes weren't saved. Please try again.");
+      return;
+    }
+    toast("success", successText);
+  }
   async function save() {
     const phone = f.emergency_contact_phone?.trim();
     if (phone && !normalisePhone(phone)) return toast("error", "Enter a Ghana phone number for your emergency contact.");
-    const r = await run("save", () => api.profile.update(bodyFromForm()), "Profile saved");
-    if (r) {
-      q.setData(r as RiderProfile);
-      void refreshMe();
-    }
+    await persist("save", bodyFromForm(), "Profile saved");
   }
   async function saveEmergency() {
     const phone = normalisePhone(f.emergency_contact_phone || "");
     if (!f.emergency_contact_name?.trim() || !phone) return toast("error", "Add a name and a Ghana phone number.");
-    const r = await run("emergency", () => api.profile.update({
-      emergency_contact_name: f.emergency_contact_name.trim(),
-      emergency_contact_phone: phone,
-      emergency_contact_relationship: (f.emergency_contact_relationship || "").trim(),
-    }), "Emergency contact saved");
-    if (r) {
-      q.setData(r as RiderProfile);
-      void refreshMe();
-    }
+    await persist(
+      "emergency",
+      {
+        emergency_contact_name: f.emergency_contact_name.trim(),
+        emergency_contact_phone: phone,
+        emergency_contact_relationship: (f.emergency_contact_relationship || "").trim(),
+      },
+      "Emergency contact saved",
+      EMERGENCY_KEYS,
+    );
   }
   async function uploadPhoto(file: File) {
     try {
@@ -164,14 +184,21 @@ export default function RiderProfilePage() {
                     <Button block onClick={() => void saveEmergency()} loading={busy === "emergency"}>
                       Save emergency contact
                     </Button>
+                    {p.emergency_contact_name && p.emergency_contact_phone ? (
+                      <p className="text-sm font-semibold text-brand-700">Saved emergency contact: {p.emergency_contact_name}{p.emergency_contact_relationship ? ` (${p.emergency_contact_relationship})` : ""}</p>
+                    ) : null}
                   </>
                 )}
               </Card>
             </Section>
           ))}
-          <Button block size="lg" className="mt-5" onClick={() => void save()} loading={busy === "save"}>
-            Save profile
-          </Button>
+          {dirty ? (
+            <Button block size="lg" className="mt-5" onClick={() => void save()} loading={busy === "save"}>
+              Save profile
+            </Button>
+          ) : (
+            <p className="mt-5 text-center text-sm font-semibold text-brand-700">All changes saved</p>
+          )}
         </>
       )}
     </div>
