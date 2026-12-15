@@ -2,7 +2,7 @@
 
 import { Check, Copy, Gift, MessageSquare, Share2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useAction, useConfig, useQuery, useToast } from "@/components/providers";
 import { Badge, Button, Card, Empty, ErrorState, Input, ListSkeleton, Notice, Section, Sheet, Skeleton, TopBar } from "@/components/ui";
 import { api, DEMO_MODE, errorMessage } from "@/lib/api";
@@ -23,6 +23,24 @@ function shareText(p: GiftPurchase) {
   const to = p.recipient_name ? `${p.recipient_name}, here's` : "Here's";
   const msg = p.message ? ` "${p.message}"` : "";
   return `${to} a ${money(p.amount)} Rydnow gift card!${msg} Redeem code ${p.code} in the Rydnow app: Account > Gift cards > Redeem. ${appUrl("/account/gift-cards")}`;
+}
+
+function cardLabel(p: GiftPurchase) {
+  if (p.status === "pending") return "Waiting for payment";
+  if (p.status !== "issued") return p.status === "failed" ? "Payment failed" : p.status === "refunded" ? "Refunded" : p.status;
+  switch (p.card_status) {
+    case "active":
+      return "Active · ready to share";
+    case "redeemed":
+      return "Redeemed";
+    case "expired":
+      return "Expired";
+    case "voided":
+    case "refunded":
+      return "Cancelled";
+    default:
+      return (p.card_status || "issued").replace(/_/g, " ");
+  }
 }
 
 function CodeCard({ p }: { p: GiftPurchase }) {
@@ -60,8 +78,8 @@ function CodeCard({ p }: { p: GiftPurchase }) {
             {p.issued_at ? dateTime(p.issued_at) : p.created_at ? dateTime(p.created_at) : ""}
           </p>
         </div>
-        <Badge tone={p.status === "issued" ? (p.card_status === "active" ? "green" : "blue") : p.status === "pending" ? "gold" : "red"}>
-          {p.status === "issued" ? (p.card_status === "active" ? "Ready to share" : (p.card_status || "issued").replace(/_/g, " ")) : p.status === "pending" ? "Waiting for payment" : p.status}
+        <Badge tone={p.status === "issued" ? (p.card_status === "active" ? "green" : p.card_status === "redeemed" ? "blue" : "red") : p.status === "pending" ? "gold" : "red"}>
+          {cardLabel(p)}
         </Badge>
       </div>
       {p.status === "issued" && p.code && (
@@ -83,7 +101,8 @@ function CodeCard({ p }: { p: GiftPurchase }) {
           </a>
         </div>
       )}
-      {p.expires_at && p.status === "issued" && <p className="mt-2 text-xs text-muted">Valid until {dateTime(p.expires_at)}</p>}
+      {p.status === "issued" && p.card_status === "redeemed" && p.redeemed_at && <p className="mt-2 text-xs text-muted">Redeemed {dateTime(p.redeemed_at)}</p>}
+      {p.expires_at && p.status === "issued" && p.card_status !== "redeemed" && <p className="mt-2 text-xs text-muted">{p.card_status === "expired" ? "Expired" : "Valid until"} {dateTime(p.expires_at)}</p>}
     </li>
   );
 }
@@ -157,15 +176,22 @@ function GiftCardsInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingId]);
 
+  const redeeming = useRef(false);
   async function redeem() {
+    if (redeeming.current) return; // ignore double taps while a redeem is in flight
     setRedeemErr("");
     const c = code.trim();
     if (c.length < 4) return setRedeemErr("Enter your gift card code.");
-    const r = await run("redeem", () => api.gifts.redeem(c));
-    if (r) {
-      toast("success", `${money(r.amount)} added to your gift balance.`);
-      setCode("");
-      reloadAll();
+    redeeming.current = true;
+    try {
+      const r = await run("redeem", () => api.gifts.redeem(c));
+      if (r) {
+        toast("success", r.already_redeemed_by_you ? `You already redeemed this gift card. Your gift balance is ${money(r.gift_balance)}.` : `${money(r.amount)} added to your gift balance.`);
+        setCode("");
+        reloadAll();
+      }
+    } finally {
+      redeeming.current = false;
     }
   }
 

@@ -508,7 +508,7 @@ export const api = {
   },
   gifts: {
     summary: (fare?: string | number) => get<T.GiftSummary>(`/gift-cards/${fare !== undefined ? `?fare=${encodeURIComponent(String(fare))}` : ""}`),
-    redeem: (code: string) => post<{ amount: string; gift_balance: string; campaign: string; expires_at: string | null; min_trip_fare: string | null }>("/gift-cards/redeem/", { code }),
+    redeem: (code: string) => post<{ amount: string; gift_balance: string; campaign: string; expires_at: string | null; min_trip_fare: string | null; already_redeemed_by_you?: boolean }>("/gift-cards/redeem/", { code }),
     purchases: () => get<T.GiftPurchase[]>("/gift-cards/purchases/"),
     buy: (b: { amount: string; method: "momo" | "card"; network?: string; phone?: string; recipient_name?: string; message?: string; callback_url?: string }) => post<T.GiftPurchaseStart>("/gift-cards/purchases/", b),
     purchase: (id: number) => get<T.GiftPurchaseStart>(`/gift-cards/purchases/${id}/`),

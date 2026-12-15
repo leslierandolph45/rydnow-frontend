@@ -309,6 +309,7 @@ export type GiftPurchase = {
   card_status?: string;
   last4?: string;
   expires_at?: string | null;
+  redeemed_at?: string | null;
   code?: string;
 };
 export type GiftPurchaseStart = { purchase: GiftPurchase; payment: PaymentIntent };
