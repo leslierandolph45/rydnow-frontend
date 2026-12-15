@@ -104,7 +104,8 @@ const riderHtml = () => `
     <div class="rn-rider-halo"></div>
     <div class="rn-rider-body">${bikeSvg(46)}</div>
   </div>`;
-const nearbyHtml = () => `<div class="rn-nearby" aria-label="Nearby rider">${bikeSvg(32)}</div>`;
+// Inner element is rotated: MapLibre owns the marker element's own transform.
+const nearbyHtml = (heading?: number) => `<div class="rn-nearby" aria-label="Nearby rider"><div class="rn-nearby-body" style="transform:rotate(${heading ?? 0}deg)">${bikeSvg(32)}</div></div>`;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -158,6 +159,7 @@ function VectorMap({
   const riderAnim = useRef<number | null>(null);
   const riderLast = useRef<(LL & { heading: number }) | null>(null);
   const userMoved = useRef(false);
+  const nearbyMarkers = useRef<Record<string, { marker: MLMarker; pos: LL; heading: number; anim: number | null }>>({});
 
   const pickup = ok(rawPickup);
   const dropoff = ok(rawDropoff);
@@ -286,13 +288,76 @@ function VectorMap({
     if (disposal) add("disposal", disposal, el(disposalHtml()), "center");
     const you = located ?? me;
     if (you && (!rider || located)) add("me", you, el(meHtml()), "center");
-    (nearby ?? []).forEach((n, i) => {
-      const node = el(nearbyHtml());
-      node.style.transform = `rotate(${n.heading ?? (i * 67) % 360}deg)`;
-      add("nearby", n, node, "center");
-    });
+    // Nearby riders are drawn by the keyed effect below so they glide between updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, loaded, labels?.pickup, labels?.dropoff, located, JSON.stringify(nearby ?? []), JSON.stringify(me ?? null)]);
+
+  // Nearby riders: keyed by opaque key, glide smoothly between polls, removed when they leave.
+  const nearbyKey = JSON.stringify(nearby ?? []);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const store = nearbyMarkers.current;
+    const seen = new Set<string>();
+    (nearby ?? []).forEach((n, i) => {
+      const k = n.key ?? `i${i}`;
+      seen.add(k);
+      const target = { lat: n.lat, lng: n.lng };
+      const cur = store[k];
+      if (!cur) {
+        const heading = n.heading ?? 0;
+        const marker = new maplibregl.Marker({ element: el(nearbyHtml(heading)), anchor: "center" }).setLngLat([n.lng, n.lat]).addTo(map);
+        marker.getElement().style.opacity = "0";
+        requestAnimationFrame(() => {
+          marker.getElement().style.transition = "opacity .4s ease";
+          marker.getElement().style.opacity = "1";
+        });
+        store[k] = { marker, pos: target, heading, anim: null };
+        return;
+      }
+      const from = cur.pos;
+      const dist = metresBetween(from, target);
+      let heading = n.heading;
+      if (heading == null) heading = dist > 8 ? bearing(from, target) : cur.heading;
+      cur.heading = heading;
+      const body = cur.marker.getElement().querySelector<HTMLElement>(".rn-nearby-body");
+      if (body) body.style.transform = `rotate(${heading}deg)`;
+      if (cur.anim) cancelAnimationFrame(cur.anim);
+      cur.pos = target;
+      if (dist < 1 || dist > 3000) {
+        cur.marker.setLngLat([target.lng, target.lat]);
+        return;
+      }
+      const t0 = performance.now();
+      const dur = 1500;
+      const marker = cur.marker;
+      const step = (t: number) => {
+        const f = Math.min(1, (t - t0) / dur);
+        const e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
+        marker.setLngLat([from.lng + (target.lng - from.lng) * e, from.lat + (target.lat - from.lat) * e]);
+        if (f < 1) cur.anim = requestAnimationFrame(step);
+      };
+      cur.anim = requestAnimationFrame(step);
+    });
+    Object.keys(store).forEach((k) => {
+      if (seen.has(k)) return;
+      if (store[k].anim) cancelAnimationFrame(store[k].anim!);
+      store[k].marker.remove();
+      delete store[k];
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearbyKey, loaded]);
+
+  useEffect(() => {
+    const store = nearbyMarkers.current;
+    return () => {
+      Object.values(store).forEach((v) => {
+        if (v.anim) cancelAnimationFrame(v.anim);
+        v.marker.remove();
+      });
+      nearbyMarkers.current = {};
+    };
+  }, []);
 
   // Rider: smooth glide between updates, rotated to heading.
   useEffect(() => {

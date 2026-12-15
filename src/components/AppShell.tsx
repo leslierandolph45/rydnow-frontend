@@ -116,7 +116,7 @@ export function AppShell({ need, children }: { need: Role | "any"; children: Rea
           </Link>
         </nav>
       </aside>
-      <main id="main" className="mx-auto w-full max-w-lg px-4 pb-28 pt-1 lg:max-w-3xl lg:px-8 lg:pb-10 lg:pt-6">
+      <main id="main" className={clsx("mx-auto w-full max-w-lg px-4 pb-28 lg:max-w-3xl lg:px-8 lg:pb-10 lg:pt-6", pathname === "/home" ? "relative isolate overflow-x-clip pt-0" : "pt-1")}>
         <ModeSwitch className="mb-3 lg:hidden" />
         {children}
       </main>

@@ -1022,6 +1022,31 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
     if (!bk) fail(404, "This tracking link is invalid, expired or has been revoked.");
     out = { reference: bk.reference, service_type: bk.service_type, status: bk.status, status_message: "", pickup_landmark: bk.pickup.landmark, pickup_area: "East Legon", destination_area: "Osu", stops: bk.stops.map((y) => ({ order: y.order, area: y.address.split(",")[0], status: y.status })), rider: bk.tracking.rider ? { first_name: "Kofi", lat: bk.tracking.rider.lat, lng: bk.tracking.rider.lng, eta_minutes: bk.tracking.rider.eta_minutes } : null };
   } else if ((x = m(/^\/payments\/charges\/(.+)\/(verify|submit)\/$/))) out = { ...intent("0.00", "momo", "x"), reference: decodeURIComponent(x[1]!), status: "success", display_text: "" };
+  else if (path === "/customer/nearby-riders/") {
+    // Sample nearby motorbike riders around the customer; they drift slowly so the map animates.
+    const lat = Number(query.lat ?? ACCRA.lat);
+    const lng = Number(query.lng ?? ACCRA.lng);
+    const t = Date.now() / 1000;
+    const seeds = [
+      { key: "demo-nb-1", dlat: 0.0042, dlng: 0.0031, heading: 215 },
+      { key: "demo-nb-2", dlat: -0.0035, dlng: 0.0052, heading: 40 },
+      { key: "demo-nb-3", dlat: 0.0061, dlng: -0.0044, heading: 120 },
+      { key: "demo-nb-4", dlat: -0.0058, dlng: -0.0027, heading: 300 },
+      { key: "demo-nb-5", dlat: 0.0015, dlng: -0.0072, heading: 80 },
+    ];
+    const riders = seeds.map((r, i) => {
+      const phase = t / 25 + i * 1.3;
+      return {
+        key: r.key,
+        lat: Math.round((lat + r.dlat + Math.sin(phase) * 0.0006) * 1e5) / 1e5,
+        lng: Math.round((lng + r.dlng + Math.cos(phase) * 0.0006) * 1e5) / 1e5,
+        heading: Math.round((r.heading + Math.sin(phase) * 25 + 360) % 360),
+        vehicle_type: "motorbike",
+        distance_km: Math.round(Math.hypot(r.dlat, r.dlng) * 111 * 10) / 10,
+      };
+    });
+    out = { count: riders.length, radius_km: 8, riders, updated_at: new Date().toISOString() };
+  }
   else if (path === "/customer/wallet/") out = { balance: money(s.wallet), withdrawable_balance: money(s.wallet), bonus_credit: "5.00", currency: "GHS" };
   else if (path === "/customer/wallet/transactions/") out = { results: s.tx };
   else if (path === "/customer/wallet/deposits/") {

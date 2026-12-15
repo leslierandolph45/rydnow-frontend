@@ -210,3 +210,4 @@ select {
 .rn-rider-halo { position: absolute; inset: 2px; border-radius: 999px; background: rgba(23, 57, 168, 0.14); }
 .rn-rider-body { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: transform 0.5s ease; filter: drop-shadow(0 4px 6px rgba(11, 30, 91, 0.35)); }
 .rn-nearby { display: flex; align-items: center; justify-content: center; opacity: 0.9; }
+.rn-nearby-body { display: flex; align-items: center; justify-content: center; transition: transform 0.6s ease; filter: drop-shadow(0 3px 5px rgba(11, 30, 91, 0.35)); }

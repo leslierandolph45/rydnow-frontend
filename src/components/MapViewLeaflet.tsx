@@ -112,12 +112,23 @@ export type MapProps = {
   /** Short labels shown above the pickup / drop-off markers, e.g. an address or "3 min". */
   labels?: { pickup?: string; dropoff?: string };
   /** Riders near the customer, when the API provides them. */
-  nearby?: (LL & { heading?: number })[];
+  nearby?: (LL & { heading?: number; key?: string })[];
   /** Space (px) covered by a bottom sheet, so fitted routes and controls stay visible. */
   paddingBottom?: number;
 };
 
-export default function MapViewLeaflet({ height = 280, pickup: rawPickup, dropoff: rawDropoff, disposal: rawDisposal, stops: rawStops, rider, me, heat, picker, fit = true, className = "", interactive = true }: MapProps) {
+function nearbyIcon(heading?: number) {
+  return L.divIcon({
+    className: "",
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
+    html: `<div aria-label="Nearby rider" style="width:34px;height:34px;border-radius:999px;background:#0B1E5B;border:2.5px solid #FFC83D;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(11,30,91,.4);transform:rotate(${heading ?? 0}deg)">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#FFC83D" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(-90deg)"><circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M15 5h3l2.5 6M5.5 17 9 10.5h6l3.5 6.5M12 10.5 10.5 6H8"/></svg>
+    </div>`,
+  });
+}
+
+export default function MapViewLeaflet({ height = 280, pickup: rawPickup, dropoff: rawDropoff, disposal: rawDisposal, stops: rawStops, rider, me, heat, picker, fit = true, className = "", interactive = true, nearby }: MapProps) {
   const pickup = ok(rawPickup);
   const dropoff = ok(rawDropoff);
   const disposal = ok(rawDisposal);
@@ -167,6 +178,9 @@ export default function MapViewLeaflet({ height = 280, pickup: rawPickup, dropof
         {dropoff && <Marker position={[dropoff.lat, dropoff.lng]} icon={DROPOFF} keyboard={false} />}
         {disposal && <Marker position={[disposal.lat, disposal.lng]} icon={DISPOSAL} keyboard={false} />}
         {rider && <Marker position={[rider.lat, rider.lng]} icon={riderIcon(rider.heading)} keyboard={false} zIndexOffset={500} />}
+        {(nearby ?? []).map((n, i) => (
+          <Marker key={`nb-${n.key ?? i}`} position={[n.lat, n.lng]} icon={nearbyIcon(n.heading)} keyboard={false} zIndexOffset={300} />
+        ))}
         {me && !rider && <CircleMarker center={[me.lat, me.lng]} radius={8} pathOptions={{ color: "#fff", weight: 3, fillColor: "#1F48D6", fillOpacity: 1 }} />}
         {heat?.map((h, i) => (
           <Circle key={i} center={[h.lat, h.lng]} radius={350 + (h.count / max) * 900} pathOptions={{ stroke: false, fillColor: h.count / max > 0.66 ? "#dc2626" : h.count / max > 0.33 ? "#F5B000" : "#1F48D6", fillOpacity: 0.28 + (h.count / max) * 0.3 }} />

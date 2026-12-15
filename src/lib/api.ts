@@ -375,6 +375,9 @@ export const api = {
     verify: (ref: string) => post<T.PaymentIntent>(`/payments/charges/${encodeURIComponent(ref)}/verify/`),
     submit: (ref: string, b: { otp?: string; pin?: string }) => post<T.PaymentIntent>(`/payments/charges/${encodeURIComponent(ref)}/submit/`, b),
   },
+  /** Online, available riders near the customer (approximate positions, no rider identity). */
+  nearbyRiders: (lat: number, lng: number) =>
+    get<{ count: number; radius_km: number; riders: { key: string; lat: number; lng: number; heading: number | null; vehicle_type: string; distance_km: number }[] }>("/customer/nearby-riders/", { lat: lat.toFixed(5), lng: lng.toFixed(5) }),
   wallet: {
     get: () => get<T.CustomerWallet>("/customer/wallet/"),
     tx: () => get<{ results: T.WalletTx[] }>("/customer/wallet/transactions/"),
