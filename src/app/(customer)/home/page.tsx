@@ -61,7 +61,7 @@ export default function CustomerHome() {
       {/* Map hero */}
       <div className="fixed inset-x-0 bottom-0 top-0 -z-0 lg:absolute lg:left-0 lg:right-0" aria-hidden={false}>
         <div className="home-map absolute inset-x-0 top-0 h-[64dvh] lg:h-full">
-          <Map height="100%" me={loc.pos} nearby={nearby} interactive paddingBottom={150} fit={!loc.pos} />
+          <Map height="100%" me={loc.pos} nearby={nearby} interactive fit={!loc.pos} locateButton={false} />
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-white/75 to-transparent" />
         </div>
       </div>
@@ -147,6 +147,18 @@ export default function CustomerHome() {
           open ? "fixed inset-x-0 bottom-0 top-[120px] lg:absolute" : "relative",
         )}
       >
+        {/* Locate button sits just above the sheet's top edge, so the sheet never covers it. Hidden
+            while the sheet is expanded, when the map is covered. */}
+        {!open && (
+          <button
+            type="button"
+            aria-label="Centre on my location"
+            onClick={() => window.dispatchEvent(new Event("rn-map-locate"))}
+            className="absolute -top-[54px] right-4 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white text-brand-700 shadow-[0_4px_14px_rgba(11,30,91,.22)] ring-1 ring-black/5 transition active:scale-95"
+          >
+            <LocateFixed className="h-5 w-5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {

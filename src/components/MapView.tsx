@@ -11,6 +11,8 @@ import MapViewLeaflet, { ACCRA as L_ACCRA, type MapProps } from "./MapViewLeafle
 
 export const ACCRA = L_ACCRA;
 export type { MapProps };
+/** Fired by an external locate button (customer home) to centre the map on the customer. */
+export const LOCATE_EVENT = "rn-map-locate";
 type LL = { lat: number; lng: number };
 type MaybeLL = { lat: number | null; lng: number | null } | null | undefined;
 const ok = (p: MaybeLL): LL | null => (p && p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null);
@@ -148,6 +150,7 @@ function VectorMap({
   labels,
   nearby,
   paddingBottom = 0,
+  locateButton = true,
   onFail,
 }: MapProps & { onFail: () => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -478,11 +481,20 @@ function VectorMap({
     } else if (you) go(you);
   }
 
+  const locateRef = useRef(locate);
+  locateRef.current = locate;
+  useEffect(() => {
+    if (locateButton) return;
+    const h = () => locateRef.current();
+    window.addEventListener(LOCATE_EVENT, h);
+    return () => window.removeEventListener(LOCATE_EVENT, h);
+  }, [locateButton]);
+
   return (
     <div className={`relative isolate overflow-hidden ${className}`} style={{ height }}>
       <div ref={box} className="rn-map h-full w-full" role="region" aria-label="Map" />
       {!loaded && <div className="skeleton absolute inset-0" aria-label="Loading map" />}
-      {interactive && (
+      {interactive && locateButton && (
         <button
           type="button"
           aria-label="Centre on my location"

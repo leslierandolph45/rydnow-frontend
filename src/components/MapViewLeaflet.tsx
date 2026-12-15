@@ -6,6 +6,7 @@ import { LocateFixed } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { Circle, CircleMarker, MapContainer, Marker, Polyline, TileLayer, useMap, useMapEvents } from "react-leaflet";
 
+const LOCATE_EVENT = "rn-map-locate"; // same as MapView.LOCATE_EVENT
 export const ACCRA: [number, number] = [5.6037, -0.187];
 type LL = { lat: number; lng: number };
 type MaybeLL = { lat: number | null; lng: number | null } | null | undefined;
@@ -77,6 +78,24 @@ function Picker({ onMove }: { onMove: (c: LL) => void }) {
   return null;
 }
 
+/** Handles locate requests from the customer home's own button. */
+function ExternalLocate({ me }: { me?: LL | null }) {
+  const map = useMap();
+  const meRef = useRef(me);
+  meRef.current = me;
+  useEffect(() => {
+    const h = () => {
+      const go = (p: LL) => map.setView([p.lat, p.lng], 16, { animate: true });
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition((pos) => go({ lat: pos.coords.latitude, lng: pos.coords.longitude }), () => meRef.current && go(meRef.current), { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 });
+      } else if (meRef.current) go(meRef.current);
+    };
+    window.addEventListener(LOCATE_EVENT, h);
+    return () => window.removeEventListener(LOCATE_EVENT, h);
+  }, [map]);
+  return null;
+}
+
 function LocateButton({ me }: { me?: LL | null }) {
   const map = useMap();
   if (!me) return null;
@@ -115,6 +134,8 @@ export type MapProps = {
   nearby?: (LL & { heading?: number; key?: string })[];
   /** Space (px) covered by a bottom sheet, so fitted routes and controls stay visible. */
   paddingBottom?: number;
+  /** Draw the map's own locate button (default true). The customer home draws its own, above the sheet. */
+  locateButton?: boolean;
 };
 
 function nearbyIcon(heading?: number) {
@@ -128,7 +149,7 @@ function nearbyIcon(heading?: number) {
   });
 }
 
-export default function MapViewLeaflet({ height = 280, pickup: rawPickup, dropoff: rawDropoff, disposal: rawDisposal, stops: rawStops, rider, me, heat, picker, fit = true, className = "", interactive = true, nearby }: MapProps) {
+export default function MapViewLeaflet({ height = 280, pickup: rawPickup, dropoff: rawDropoff, disposal: rawDisposal, stops: rawStops, rider, me, heat, picker, fit = true, className = "", interactive = true, nearby, locateButton = true }: MapProps) {
   const pickup = ok(rawPickup);
   const dropoff = ok(rawDropoff);
   const disposal = ok(rawDisposal);
@@ -185,7 +206,7 @@ export default function MapViewLeaflet({ height = 280, pickup: rawPickup, dropof
         {heat?.map((h, i) => (
           <Circle key={i} center={[h.lat, h.lng]} radius={350 + (h.count / max) * 900} pathOptions={{ stroke: false, fillColor: h.count / max > 0.66 ? "#dc2626" : h.count / max > 0.33 ? "#F5B000" : "#1F48D6", fillOpacity: 0.28 + (h.count / max) * 0.3 }} />
         ))}
-        <LocateButton me={me} />
+        {locateButton ? <LocateButton me={me} /> : <ExternalLocate me={me} />}
       </MapContainer>
       {picker && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 z-[600] -translate-x-1/2 -translate-y-full" aria-hidden>
