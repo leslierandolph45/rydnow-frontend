@@ -360,6 +360,13 @@ export const api = {
     confirmDelivery: (id: string, pin: string) => post<T.Booking>(`/bookings/${id}/confirm-delivery/`, { pin }),
     stopArrive: (id: string, order: number) => post<T.Booking>(`/bookings/${id}/stops/${order}/arrive/`),
     stopComplete: (id: string, order: number, pin?: string) => post<T.Booking>(`/bookings/${id}/stops/${order}/complete/`, pin ? { pin } : {}),
+    stopSkip: (id: string, order: number, reason: string) => post<T.Booking>(`/bookings/${id}/stops/${order}/skip/`, { reason }),
+    // mid-trip stops: the customer previews the new fare, asks, and the rider accepts or declines
+    stopPreview: (id: string, stops: T.StopInput[]) => post<{ stops: unknown[]; quote: T.StopChangeQuote }>(`/bookings/${id}/stops/requests/preview/`, { stops }),
+    stopRequest: (id: string, stops: T.StopInput[]) => post<T.StopRequest>(`/bookings/${id}/stops/requests/`, { stops }),
+    stopRequestCancel: (id: string, rid: number) => post<T.StopRequest>(`/bookings/${id}/stops/requests/${rid}/cancel/`, {}),
+    stopRequestDecide: (id: string, rid: number, action: "accept" | "decline", reason?: string) =>
+      post<{ request: T.StopRequest; booking: T.Booking }>(`/bookings/${id}/stops/requests/${rid}/${action}/`, reason ? { reason } : {}),
     complete: (id: string, b: Record<string, unknown> = {}) => post<T.Receipt>(`/bookings/${id}/complete/`, b),
   },
   publicTrack: (token: string) => request<T.PublicTrack>("GET", `/track/${encodeURIComponent(token)}/`, { anon: true }),

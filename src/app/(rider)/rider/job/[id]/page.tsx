@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Map } from "@/components/Map";
-import { useAction, useLocation, useQuery } from "@/components/providers";
+import { useAction, useConfirm, useLocation, useQuery } from "@/components/providers";
 import { StopsProgress } from "@/components/Stops";
+import { LiveWaitingTimer } from "@/components/MidTripStops";
+import { RiderStopRequest } from "@/components/RiderStopRequest";
 import { ChatSheet, SosSheet, useMaskedCall } from "@/components/TripTools";
 import { ProofCapture } from "@/components/ProofCapture";
 import { Badge, Button, Card, ErrorState, Notice, Skeleton, Stars, TopBar } from "@/components/ui";
@@ -72,6 +74,7 @@ export default function RiderJob() {
 
   const isWaste = b?.service_type === "waste-bin";
   const binsQ = useQuery(() => api.pricing.wasteBins(), [], { enabled: isWaste });
+  const confirm = useConfirm();
 
   if (q.loading) return <Skeleton className="mt-3 h-80 rounded-3xl" />;
   if (q.error || !b) return <ErrorState message={q.error || "Job not found."} onRetry={q.reload} />;
@@ -83,10 +86,17 @@ export default function RiderJob() {
   const wasteKind = wasteCategoryLabel(wasteCategoryOf(b));
   const needHandover = isParcel && !b.handover_verified;
   const stops = b.stops ?? [];
-  const nextStop = started ? stops.find((st) => st.status !== "done") : undefined;
+  const nextStop = started ? stops.find((st) => st.status !== "done" && st.status !== "skipped") : undefined;
   const target = nextStop ? { address: nextStop.address, lat: nextStop.lat, lng: nextStop.lng } : started && !isWaste ? (b.destination ?? b.pickup) : b.pickup;
   const nav = mapsLink(target.lat, target.lng);
   const set = (r: Booking | null) => r && q.setData(r);
+  async function skipStop(order: number) {
+    const r = await confirm({ title: `Skip stop ${order}?`, body: "Skip only if the stop can't be reached or isn't needed any more. The customer will see your reason.", confirmLabel: "Skip stop", danger: true, reason: { label: "Why are you skipping this stop?", placeholder: "e.g. Road closed", required: true } });
+    if (!r.ok) return;
+    if (!r.reason.trim()) return;
+    const res = await run("stop-skip", () => api.bookings.stopSkip(id, order, r.reason.trim()), `Stop ${order} skipped`);
+    set(res);
+  }
 
   let step: { title: string; action?: React.ReactNode } = { title: "" };
   const showLoadForm = isWaste && b.status !== "collected" && (b.status === "arrived" || loadOpen);
@@ -321,6 +331,14 @@ export default function RiderJob() {
             Back to jobs — this load is on the tricycle
           </Link>
         )}
+        <RiderStopRequest b={b} onChange={(next) => q.setData(next)} />
+        <LiveWaitingTimer b={b} />
+        {nextStop && b.status === "arrived" && (
+          <button type="button" onClick={() => void skipStop(nextStop.order)} disabled={busy === "stop-skip"} className="mx-auto block text-sm font-semibold text-muted underline" data-testid="step-stop-skip">
+            Can&apos;t make stop {nextStop.order}? Skip it with a reason
+          </button>
+        )}
+
         {nextStop && nextStop.status === "arrived" && nextStop.needs_pin && (
           <PinEntry key={`stop-${nextStop.order}`} label={`Stop ${nextStop.order} PIN`} hint={`Ask ${nextStop.contact_name || "the receiver"} for this stop's delivery PIN before you hand over.`} busy={busy === "stop-pin"} onSubmit={(pin) => void run("stop-pin", () => api.bookings.stopComplete(id, nextStop.order, pin), `Stop ${nextStop.order} delivered`).then(set)} />
         )}

@@ -18,7 +18,7 @@ export type AuthResponse = Tokens & { user: Me };
 
 export type AppConfig = {
   currency: string;
-  services: { key: ServiceKey; label: string; availability: string; bookable: boolean; pricing: "fixed" | "base_plus_per_km"; fare: { base_fare: string; per_km: string; minimum_fare: string; is_placeholder: boolean; per_stop_fee?: string; max_stops?: number } | null }[];
+  services: { key: ServiceKey; label: string; availability: string; bookable: boolean; pricing: "fixed" | "base_plus_per_km"; fare: { base_fare: string; per_km: string; minimum_fare: string; is_placeholder: boolean; per_stop_fee?: string; max_stops?: number; stops?: StopSettings } | null }[];
   waste_price_items: WasteItem[];
   payment_methods: PaymentMethod[];
   momo_networks: { key: string; label: string }[];
@@ -37,6 +37,61 @@ export type Point = { address: string; lat: number | null; lng: number | null; g
 export type FareLine = { key: string; label: string; amount: string };
 /** An intermediate stop the customer adds between pickup and drop-off (okada and parcel). */
 export type StopInput = Point & { contact_name?: string; contact_phone?: string; note?: string };
+export type StopWaiting = {
+  order: number;
+  arrived_at: string | null;
+  departed_at: string | null;
+  waited_seconds: number;
+  billable_minutes: number;
+  fee: string;
+  running: boolean;
+};
+
+export type WaitingSummary = {
+  stops: StopWaiting[];
+  pickup: { arrived_at: string; started_at: string | null; billable_minutes: number; fee: string; running: boolean } | null;
+  total: string;
+};
+
+export type StopSettings = {
+  enabled: boolean;
+  per_stop_fee: string;
+  free_wait_minutes: number;
+  wait_per_minute: string;
+  wait_cap: string;
+  max_stops: number;
+  pickup_wait_enabled?: boolean;
+  pickup_free_minutes?: number;
+  pickup_per_minute?: string;
+  pickup_cap?: string;
+};
+
+export type StopRequest = {
+  id: number;
+  status: "pending" | "accepted" | "declined" | "cancelled";
+  stops: { address: string; lat: number; lng: number; note?: string; contact_name?: string; contact_phone?: string }[];
+  quote: Record<string, unknown> & { new_total?: string; current_total?: string; difference?: string };
+  decline_reason?: string;
+  created_at: string;
+  decided_at?: string | null;
+};
+
+export type StopChangeQuote = {
+  currency: string;
+  current_total: string;
+  base_fare: string;
+  timing_adjustment: string;
+  stop_count: number;
+  added_stops: number;
+  per_stop_fee: string;
+  stop_fee: string;
+  discount_amount: string;
+  new_total: string;
+  difference: string;
+  estimated_distance_km: string;
+  lines: { key: string; label: string; amount: string }[];
+};
+
 export type BookingStop = {
   order: number;
   address: string;
@@ -46,9 +101,14 @@ export type BookingStop = {
   note: string;
   contact_name: string;
   contact_phone: string;
-  status: "pending" | "arrived" | "done";
+  status: "pending" | "arrived" | "done" | "skipped";
   arrived_at: string | null;
   completed_at: string | null;
+  departed_at?: string | null;
+  skipped_at?: string | null;
+  skip_reason?: string;
+  added_mid_trip?: boolean;
+  waiting?: StopWaiting | null;
   needs_pin: boolean;
   handover_pin?: string;
 };
@@ -111,6 +171,8 @@ export type PriceQuoteRequest = {
   bin_size?: string;
   /** Waste: 1 to 20. */
   bin_count?: number;
+  /** Intermediate stops, priced on the route pickup -> stops -> drop-off plus the per-stop fee. */
+  stops?: { lat: number; lng: number; address?: string; contact_name?: string; contact_phone?: string; note?: string }[];
 };
 export type AppliedMultiplier = { name: string; value: string };
 export type PriceBreakdown = {
@@ -126,6 +188,9 @@ export type PriceBreakdown = {
   minimum_applied: boolean;
   /** Routing source for distance and duration: google, osrm, or haversine. */
   source?: string;
+  stop_count?: number;
+  per_stop_fee?: string;
+  stop_fee?: string;
 };
 export type PriceQuote = {
   quote_id: string;
@@ -211,6 +276,11 @@ export type Booking = {
   disposed_at?: string | null;
   waste_trip_id?: number | string | null;
   trip_status?: string | null;
+  waiting_fee?: string;
+  waiting?: WaitingSummary;
+  stop_settings?: StopSettings;
+  stop_request?: StopRequest | null;
+  last_stop_request?: StopRequest | null;
 };
 
 /** GPS photo of waste loaded onto the tricycle, or dumped at disposal. */

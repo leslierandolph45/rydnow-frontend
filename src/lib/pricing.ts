@@ -38,6 +38,8 @@ export type QuoteInputs = {
   /** Waste bin size key and count (1-20). */
   binSize?: string | null;
   binCount?: number | null;
+  /** Intermediate stops (rides and parcels). Only stops with coordinates are priced. */
+  stops?: { lat?: number | null; lng?: number | null; address?: string | null; contact_name?: string; contact_phone?: string; note?: string }[] | null;
 };
 
 export function toPricingService(service: string): PricingService | null {
@@ -73,11 +75,21 @@ export function buildQuoteRequest(input: QuoteInputs): PriceQuoteRequest | null 
   }
   const dropoff = coords(input.dropoff ?? null);
   if (!dropoff) return null;
+  const stops = (input.stops ?? [])
+    .filter((s) => s && s.lat != null && s.lng != null && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng)))
+    .map((s) => ({
+      lat: Number(s.lat),
+      lng: Number(s.lng),
+      ...(s.address ? { address: s.address } : {}),
+      ...(s.contact_name ? { contact_name: s.contact_name } : {}),
+      ...(s.contact_phone ? { contact_phone: s.contact_phone } : {}),
+      ...(s.note ? { note: s.note } : {}),
+    }));
   if (service_type === "parcel") {
     if (input.weightKg == null || !Number.isFinite(input.weightKg) || input.weightKg <= 0) return null;
-    return { service_type, pickup, dropoff, weight_kg: input.weightKg };
+    return { service_type, pickup, dropoff, weight_kg: input.weightKg, ...(stops.length ? { stops } : {}) };
   }
-  return { service_type, pickup, dropoff };
+  return { service_type, pickup, dropoff, ...(stops.length ? { stops } : {}) };
 }
 
 export function quoteInputKey(input: QuoteInputs): string {
@@ -137,6 +149,12 @@ export function quoteRows(quote: PriceQuote): QuoteRow[] {
       label: quote.service_type === "waste" ? "Waste charge" : quote.service_type === "parcel" ? "Weight charge" : "Item charge",
       amount: b.item_charge,
     });
+  }
+  const stopFee = String(b.stop_fee ?? "");
+  const stopCount = Number(b.stop_count ?? 0);
+  if (stopCount > 0 && stopFee !== "" && Number(stopFee) > 0) {
+    const each = b.per_stop_fee ? ` × GH₵${Number(b.per_stop_fee).toFixed(2)}` : "";
+    rows.push({ key: "stops", label: `${stopCount} stop${stopCount === 1 ? "" : "s"}${each}`, amount: stopFee });
   }
   return rows;
 }

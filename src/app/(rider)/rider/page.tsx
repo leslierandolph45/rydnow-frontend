@@ -345,6 +345,12 @@ export default function RiderHome() {
           <div className="flex-1">
             <p className="text-xs font-bold uppercase">Current job · {active.reference}</p>
             <p className="font-bold">{active.status_message || active.pickup.address}</p>
+            {!!active.stops?.length && (
+              <p className="text-xs font-semibold" data-testid="current-job-stops">
+                {active.stops.length} stop{active.stops.length > 1 ? "s" : ""}: {active.stops.map((st) => `${st.order}. ${st.address}${st.status === "done" ? " ✓" : st.status === "skipped" ? " (skipped)" : ""}`).join(" · ")}
+              </p>
+            )}
+            {active.stop_request?.status === "pending" && <p className="text-xs font-bold text-red-700">New stop request waiting for your answer</p>}
           </div>
           <ChevronRight className="h-5 w-5" />
         </Link>

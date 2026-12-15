@@ -144,6 +144,7 @@ function BookInner() {
     rows
       .filter((r) => r.point && r.point.lat != null)
       .map((r) => ({ ...r.point!, contact_name: r.contact_name.trim(), contact_phone: normalisePhone(r.contact_phone) || r.contact_phone.trim(), note: r.note.trim() }));
+  const stopsKey = JSON.stringify(stopsBody(activeStops));
 
   const weightKg = Number(weight);
   const isWaste = svc === "waste-bin";
@@ -159,6 +160,7 @@ function BookInner() {
     promoCode: isWaste ? promo : null,
     binSize: isWaste && chosenBin ? chosenBin : null,
     binCount: isWaste ? binCount : null,
+    stops: isWaste ? null : stopsBody(activeStops),
   });
 
   const refreshQuote = useCallback(
@@ -173,6 +175,7 @@ function BookInner() {
         promoCode: promo,
         binSize: svc === "waste-bin" && chosenBin ? chosenBin : null,
         binCount: svc === "waste-bin" ? binCount : null,
+        stops: svc === "waste-bin" ? null : stopsBody(activeStops),
       });
       if (!body) {
         setQuote(null);
@@ -204,7 +207,8 @@ function BookInner() {
         if (n === quoteReq.current) setQuoteBusy(false);
       }
     },
-    [svc, pickup, dropoff, weight, wasteDescription, wasteCategory, promo, toast, chosenBin, binCount],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stops are tracked through stopsKey
+    [svc, pickup, dropoff, weight, wasteDescription, wasteCategory, promo, toast, chosenBin, binCount, stopsKey],
   );
 
   useEffect(() => {
@@ -597,6 +601,11 @@ function BookInner() {
                 <X className="h-5 w-5" />
               </button>
             </div>
+            {svc !== "parcel" && (
+              <div className="mt-2 px-1 pb-1">
+                <Input aria-label={`Stop ${i + 1} note`} placeholder="Note for the rider (optional)" value={st.note} maxLength={255} onChange={(e) => updateStop(st.key, { note: e.target.value })} />
+              </div>
+            )}
             {svc === "parcel" && (
               <div className="mt-2 grid grid-cols-2 gap-2 px-1 pb-1">
                 <Input aria-label={`Stop ${i + 1} receiver name`} placeholder="Receiver name" value={st.contact_name} onChange={(e) => updateStop(st.key, { contact_name: e.target.value })} />
@@ -620,6 +629,13 @@ function BookInner() {
         )}
         {maxStops > 0 && activeStops.length >= maxStops && <p className="px-1 text-xs text-muted">That&apos;s the most stops for one booking ({maxStops}).</p>}
         {svc === "parcel" && activeStops.length > 0 && <p className="px-1 text-xs text-muted">Each stop gets its own delivery PIN. Share it with that stop&apos;s receiver.</p>}
+        {maxStops > 0 && activeStops.length > 0 && (
+          <p className="px-1 text-xs text-muted" data-testid="waiting-note">
+            Waiting fees: first {svcCfg?.fare?.stops?.free_wait_minutes ?? 3} min free per stop, then GH₵{Number(svcCfg?.fare?.stops?.wait_per_minute ?? 0.5).toFixed(2)}/min
+            {svcCfg?.fare?.stops?.wait_cap ? ` (up to GH₵${Number(svcCfg.fare.stops.wait_cap).toFixed(2)} per stop)` : ""}.
+            
+          </p>
+        )}
       </div>
 
       <PromoBox

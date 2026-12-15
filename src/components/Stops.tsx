@@ -2,10 +2,10 @@ import { Check, MapPin } from "lucide-react";
 import type { BookingStop } from "@/lib/types";
 
 /** Progress through the intermediate stops: done ✓, rider here now, upcoming. */
-export function StopsProgress({ stops, started, showPins = false, title = "Stops", className = "" }: { stops: Pick<BookingStop, "order" | "address" | "status" | "landmark" | "handover_pin" | "contact_name">[]; started: boolean; showPins?: boolean; title?: string; className?: string }) {
+export function StopsProgress({ stops, started, showPins = false, title = "Stops", className = "" }: { stops: Pick<BookingStop, "order" | "address" | "status" | "landmark" | "handover_pin" | "contact_name" | "skip_reason">[]; started: boolean; showPins?: boolean; title?: string; className?: string }) {
   if (!stops.length) return null;
-  const done = stops.filter((s) => s.status === "done").length;
-  const current = stops.find((s) => s.status !== "done");
+  const done = stops.filter((s) => s.status === "done" || s.status === "skipped").length;
+  const current = stops.find((s) => s.status !== "done" && s.status !== "skipped");
   return (
     <section className={`card p-4 ${className}`} aria-label={title} data-testid="stops-progress">
       <div className="mb-3 flex items-center justify-between">
@@ -20,16 +20,17 @@ export function StopsProgress({ stops, started, showPins = false, title = "Stops
       <ol className="space-y-2.5">
         {stops.map((s) => {
           const isDone = s.status === "done";
+          const isSkipped = s.status === "skipped";
           const isNow = started && current?.order === s.order;
           return (
             <li key={s.order} className="flex items-start gap-3">
-              <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${isDone ? "bg-emerald-600 text-white" : isNow ? "bg-gold-400 text-brand-900 ring-4 ring-gold-100" : "border-2 border-brand-900 bg-white text-brand-900"}`}>
+              <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${isDone ? "bg-emerald-600 text-white" : isSkipped ? "bg-slate-200 text-muted" : isNow ? "bg-gold-400 text-brand-900 ring-4 ring-gold-100" : "border-2 border-brand-900 bg-white text-brand-900"}`}>
                 {isDone ? <Check className="h-4 w-4" /> : s.order}
               </span>
               <div className="min-w-0 flex-1">
                 <p className={`truncate font-semibold ${isDone ? "text-muted line-through decoration-1" : ""}`}>{s.address}</p>
                 <p className="text-xs text-muted">
-                  {isDone ? "Done" : isNow ? (s.status === "arrived" ? "Rider is at this stop" : "Rider heading here next") : "Upcoming"}
+                  {isDone ? "Done" : isSkipped ? "Skipped" : isNow ? (s.status === "arrived" ? "Rider is at this stop" : "Rider heading here next") : "Upcoming"}
                   {s.contact_name ? ` · ${s.contact_name}` : ""}
                   {s.landmark ? ` · near ${s.landmark}` : ""}
                 </p>

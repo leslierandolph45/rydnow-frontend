@@ -8,6 +8,7 @@ import { AuthedImage } from "@/components/AuthedImage";
 import { Map } from "@/components/Map";
 import { useConfig, useConfirm, useQuery, useToast, useAction } from "@/components/providers";
 import { StopsProgress } from "@/components/Stops";
+import { CustomerAddStop, LiveWaitingTimer } from "@/components/MidTripStops";
 import { ChatSheet, shareTrip, SosSheet, useMaskedCall } from "@/components/TripTools";
 import { Badge, Button, Card, ErrorState, Input, Notice, Sheet, Skeleton, Stars, StatusBadge, Textarea, TopBar, ServiceIcon } from "@/components/ui";
 import { api, DEMO_MODE, errorMessage } from "@/lib/api";
@@ -235,7 +236,7 @@ export default function TripPage() {
                 <div className="flex-1">
                   <h2 className="text-xl font-extrabold text-brand-900">{headline}</h2>
                   <p className="text-sm text-muted">{(() => {
-                    const next = b.trip_started ? (b.stops ?? []).find((st) => st.status !== "done") : undefined;
+                    const next = b.trip_started ? (b.stops ?? []).find((st) => st.status !== "done" && st.status !== "skipped") : undefined;
                     if (!next) return b.status_message;
                     return next.status === "arrived" ? `Rider is at stop ${next.order} of ${b.stops.length}` : `Heading to stop ${next.order} of ${b.stops.length}`;
                   })()}</p>
@@ -257,6 +258,9 @@ export default function TripPage() {
 
         {live && b.start_pin && !started && <PinCard label={t("trip.pin")} hint={t("trip.pinHint")} pin={b.start_pin} />}
         {live && b.service_type === "parcel" && b.handover_pin && !b.handover_verified && <PinCard label={t("trip.deliveryPin")} hint={t("trip.deliveryPinHint")} pin={b.handover_pin} />}
+
+        {live && <LiveWaitingTimer b={b} compact />}
+        {live && <CustomerAddStop b={b} onChange={() => void q.reload()} />}
 
         {!!b.stops?.length && (live || b.status === "scheduled") && <StopsProgress stops={b.stops} started={!!started} showPins={b.service_type === "parcel"} title={`Your ${b.stops.length} stop${b.stops.length > 1 ? "s" : ""}`} />}
 
@@ -339,8 +343,19 @@ export default function TripPage() {
             {(b.stops ?? []).map((st) => (
               <li key={st.order}>
                 <span className={`absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full border-2 ${st.status === "done" ? "border-emerald-600 bg-emerald-600" : "border-brand-900 bg-white"}`} />
-                <p className="text-xs font-semibold uppercase text-muted">Stop {st.order}</p>
+                <p className="text-xs font-semibold uppercase text-muted">Stop {st.order}{st.added_mid_trip ? " · added during trip" : ""}{st.status === "skipped" ? " · skipped" : ""}</p>
                 <p className="font-semibold">{st.address}</p>
+                {(st.arrived_at || st.departed_at || st.completed_at) && (
+                  <p className="text-xs text-muted">
+                    {st.arrived_at ? `Arrived ${timeOnly(st.arrived_at)}` : ""}
+                    {st.departed_at || st.completed_at ? ` · Left ${timeOnly((st.departed_at || st.completed_at)!)}` : ""}
+                  </p>
+                )}
+                {st.status === "skipped" && st.skip_reason && <p className="text-xs text-muted">Skipped: {st.skip_reason}</p>}
+                {(() => {
+                  const w = b.waiting?.stops.find((x) => x.order === st.order);
+                  return w && Number(w.fee) > 0 ? <p className="text-xs font-semibold text-gold-800">Waiting charge {money(w.fee)} ({w.billable_minutes} paid min)</p> : null;
+                })()}
               </li>
             ))}
             {b.destination && (
