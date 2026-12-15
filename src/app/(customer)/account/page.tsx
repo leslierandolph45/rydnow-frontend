@@ -84,6 +84,7 @@ export default function Account() {
       </div>
       <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-gold-200" aria-label="Rewards">
         <Row href="/account/referrals" icon={<Gift className="h-5 w-5 text-gold-600" />} title="Refer and earn" subtitle={refs.data && Number(refs.data.referrer_bonus) > 0 ? `Get ${money(refs.data.referrer_bonus)} for every friend who rides` : "Invite friends to Rydnow"} />
+        <Row href="/account/gift-cards" icon={<Gift className="h-5 w-5 text-gold-600" />} title="Gift cards" subtitle="Buy, share and redeem gift cards" />
         <Row href="/account/promotions" icon={<Tag className="h-5 w-5 text-gold-600" />} title="Promotions" subtitle={promos.data?.saved_code ? `${promos.data.saved_code} saved for your next booking` : promoCount ? `${promoCount} offer${promoCount > 1 ? "s" : ""} available · add a code` : "Add a promo code"} />
       </div>
       <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-line">

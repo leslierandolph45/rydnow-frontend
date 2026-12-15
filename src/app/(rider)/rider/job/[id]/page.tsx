@@ -186,7 +186,7 @@ export default function RiderJob() {
           </p>
           {String(b.payment_method) === "cash" && (
             <Notice tone="gold" className="mt-4 text-left" icon={<Banknote className="h-5 w-5" />}>
-              Collect <b>{money(b.total_fare)}</b> in cash. The Rydnow fee of <b>{money(r?.platform_fee ?? b.platform_fee)}</b> has been taken from your wallet.
+              Collect <b>{money(Number(b.gift_applied ?? 0) > 0 && b.amount_to_pay !== undefined ? b.amount_to_pay : b.total_fare)}</b> in cash.{Number(b.gift_applied ?? 0) > 0 ? <> The customer paid <b>{money(b.gift_applied)}</b> with gift balance; Rydnow adds that to your wallet.</> : null} The Rydnow fee of <b>{money(r?.platform_fee ?? b.platform_fee)}</b> has been taken from your wallet.
             </Notice>
           )}
           {r?.rider_wallet && !r.rider_wallet.job_eligible && (
@@ -344,7 +344,7 @@ export default function RiderJob() {
         )}
         {stops.length > 0 && <StopsProgress stops={stops} started={started} title={`Stops (${stops.length})`} />}
         {b.status === "arrived" && started && !nextStop && needHandover && <PinEntry label="Delivery PIN" hint={`Ask ${b.recipient_name || "the receiver"} for the delivery PIN before you hand over the parcel.`} busy={busy === "handover"} onSubmit={(pin) => void run("handover", () => api.bookings.confirmDelivery(id, pin), "Delivery confirmed").then(set)} />}
-        {String(b.payment_method) === "cash" && started && <Notice tone="gold" icon={<Banknote className="h-5 w-5" />}>Collect {money(b.total_fare)} cash from the customer.</Notice>}
+        {String(b.payment_method) === "cash" && started && <Notice tone="gold" icon={<Banknote className="h-5 w-5" />}>Collect {money(Number(b.gift_applied ?? 0) > 0 && b.amount_to_pay !== undefined ? b.amount_to_pay : b.total_fare)} cash from the customer.{Number(b.gift_applied ?? 0) > 0 ? ` ${money(b.gift_applied)} is paid with gift balance and is added to your wallet.` : ""}</Notice>}
 
         {step.action}
       </div>

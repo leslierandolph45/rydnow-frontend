@@ -1,6 +1,6 @@
 "use client";
 
-import { Minus, ArrowDown, ArrowUp, Calendar, ChevronRight, CreditCard, Plus, Smartphone, Tag, Users, Wallet as WalletIcon, Banknote, Clock, Route, X } from "lucide-react";
+import { Gift, Minus, ArrowDown, ArrowUp, Calendar, ChevronRight, CreditCard, Plus, Smartphone, Tag, Users, Wallet as WalletIcon, Banknote, Clock, Route, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Map } from "@/components/Map";
@@ -44,6 +44,7 @@ function BookInner() {
   const [pickup, setPickup] = useState<Point | null>(null);
   const [dropoff, setDropoff] = useState<Point | null>(null);
   const [forOther, setForOther] = useState(false);
+  const [useGift, setUseGift] = useState(true);
   const [otherName, setOtherName] = useState("");
   const [otherPhone, setOtherPhone] = useState("");
   const [size, setSize] = useState("small");
@@ -286,6 +287,10 @@ function BookInner() {
   }
 
   const walletBalance = Number(wallet.data?.balance ?? 0) + Number(wallet.data?.bonus_credit ?? 0);
+  const gift = useQuery(() => api.gifts.summary(quotedTotal), [quotedTotal], { enabled: step === "confirm" && quotedTotal > 0 });
+  const giftApplicable = Number(gift.data?.applicable_to_fare ?? 0);
+  const giftUsed = useGift && giftApplicable > 0 ? Math.min(giftApplicable, quotedTotal) : 0;
+  const dueAfterGift = Math.max(0, quotedTotal - giftUsed);
 
   async function confirm() {
     if (!quote) return;
@@ -294,7 +299,7 @@ function BookInner() {
       return;
     }
     if (pay === "momo" && !normalisePhone(momoPhone)) return setErr("Enter the Mobile Money number to charge.");
-    if (pay === "wallet" && walletBalance < quotedTotal) return setErr("Your wallet doesn't have enough. Top up or choose another way to pay.");
+    if (pay === "wallet" && walletBalance < dueAfterGift) return setErr("Your wallet doesn't have enough. Top up or choose another way to pay.");
     setErr(null);
     setBooking(true);
     try {
@@ -303,6 +308,7 @@ function BookInner() {
           quote_id: quote.quote_id,
           service_type: toPricingService(svc) ?? "okada",
           payment_method: pay,
+          ...(giftUsed > 0 ? { use_gift_balance: true } : {}),
           notes: notes.trim(),
           pickup_landmark: pickup?.landmark ?? "",
           pickup_directions: pickup?.directions ?? "",
@@ -317,7 +323,7 @@ function BookInner() {
           ...(pay === "card" && typeof cardId === "number" ? { saved_card_id: cardId } : {}),
         }),
       );
-      if (pay === "momo" || pay === "card") {
+      if ((pay === "momo" || pay === "card") && !(giftUsed > 0 && Number(b.amount_to_pay ?? dueAfterGift) <= 0)) {
         try {
           const intent = await api.bookings.pay(b.id, pay === "momo" ? { method: "momo", network, phone: normalisePhone(momoPhone)! } : { method: "card", ...(typeof cardId === "number" ? { saved_card_id: cardId } : {}), callback_url: appUrl(`/payments/callback?booking=${b.id}`) });
           const url = intent.authorization_url || intent.next_action?.authorization_url;
@@ -419,6 +425,26 @@ function BookInner() {
           }}
           onRemove={() => setPromo("")}
         />
+
+        {Number(gift.data?.gift_balance ?? 0) > 0 && (
+          <label className={`mt-4 flex cursor-pointer items-center gap-3 rounded-2xl bg-white p-4 ring-1 ${useGift ? "ring-2 ring-brand-600" : "ring-line"}`}>
+            <Gift className="h-6 w-6 text-gold-600" />
+            <span className="flex-1">
+              <span className="block font-semibold">Use gift balance</span>
+              <span className="block text-xs text-muted">
+                {giftApplicable > 0 ? `${money(gift.data?.gift_balance)} available · pays ${money(Math.min(giftApplicable, quotedTotal))} of this trip` : `${money(gift.data?.gift_balance)} available · not usable on this trip (minimum fare or expiry)`}
+              </span>
+            </span>
+            <input type="checkbox" className="h-5 w-5 accent-brand-700" checked={useGift} disabled={giftApplicable <= 0} onChange={(e) => setUseGift(e.target.checked)} aria-label="Use gift balance" />
+          </label>
+        )}
+        {giftUsed > 0 && (
+          <div className="mt-2 space-y-1 rounded-2xl bg-brand-50 px-4 py-3 text-sm">
+            <div className="flex justify-between"><span className="text-muted">Fare</span><span className="font-semibold">{money(quotedTotal)}</span></div>
+            <div className="flex justify-between"><span className="text-muted">Gift balance</span><span className="font-semibold text-emerald-700">− {money(giftUsed)}</span></div>
+            <div className="flex justify-between border-t border-line pt-1"><span className="font-bold">To pay {pay === "cash" ? "in cash" : ""}</span><span className="font-extrabold">{money(dueAfterGift)}</span></div>
+          </div>
+        )}
 
         <section className="mt-4" aria-label={t("book.payWith")}>
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted">{t("book.payWith")}</h2>

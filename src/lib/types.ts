@@ -281,7 +281,38 @@ export type Booking = {
   stop_settings?: StopSettings;
   stop_request?: StopRequest | null;
   last_stop_request?: StopRequest | null;
+  gift_applied?: string;
+  gift_status?: "held" | "spent" | "released" | "refunded" | null;
+  gift_returned?: string;
+  amount_to_pay?: string;
 };
+
+export type GiftLot = { amount: string; kind: string; campaign: string; expires_at: string | null; min_trip_fare: string | null };
+export type GiftSummary = {
+  gift_balance: string;
+  gift_held: string;
+  gift_total: string;
+  lots: GiftLot[];
+  currency: string;
+  purchase: { presets: string[]; min: string; max: string };
+  applicable_to_fare?: string;
+};
+export type GiftPurchase = {
+  id: number;
+  reference: string;
+  amount: string;
+  status: "pending" | "issued" | "failed" | "refunded";
+  recipient_name: string;
+  message: string;
+  created_at: string | null;
+  issued_at: string | null;
+  card_status?: string;
+  last4?: string;
+  expires_at?: string | null;
+  code?: string;
+};
+export type GiftPurchaseStart = { purchase: GiftPurchase; payment: PaymentIntent };
+export type GiftLedgerRow = { id: number; type: string; amount: string; balance_after: string; reference: string; note: string; created_at: string };
 
 /** GPS photo of waste loaded onto the tricycle, or dumped at disposal. */
 export type WasteProof = {

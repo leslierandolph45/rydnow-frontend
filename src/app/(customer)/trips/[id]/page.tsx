@@ -97,6 +97,7 @@ function PaySheet({ b, open, onClose, onDone }: { b: Booking; open: boolean; onC
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const cardTotal = b.fare_breakdown?.amount_due_by_card;
+  const giftDue = Number(b.gift_applied ?? 0) > 0 && b.amount_to_pay !== undefined ? b.amount_to_pay : null;
   async function go() {
     if (method === "momo" && !normalisePhone(phone)) return toast("error", "Enter a Ghana Mobile Money number.");
     setBusy(true);
@@ -114,7 +115,7 @@ function PaySheet({ b, open, onClose, onDone }: { b: Booking; open: boolean; onC
     }
   }
   return (
-    <Sheet open={open} onClose={onClose} title="Pay for this trip" footer={<Button block size="lg" variant="gold" loading={busy} onClick={() => void go()}>Pay {money(method === "card" ? cardTotal ?? b.total_fare : b.total_fare)}</Button>}>
+    <Sheet open={open} onClose={onClose} title="Pay for this trip" footer={<Button block size="lg" variant="gold" loading={busy} onClick={() => void go()}>Pay {money(giftDue ?? (method === "card" ? cardTotal ?? b.total_fare : b.total_fare))}</Button>}>
       <div className="space-y-3 pb-2">
         <div className="grid grid-cols-2 gap-2">
           {(["momo", "card"] as const).map((m) => (
@@ -191,7 +192,7 @@ export default function TripPage() {
   const inFree = !b.rider_id || (freeUntil != null && freeUntil > now);
   const fee = config?.cancellation.fee ?? b.cancellation_fee;
   const canCancel = live && !started;
-  const unpaid = ["momo", "mobile_money", "card"].includes(String(b.payment_method)) && !["paid", "succeeded", "success"].includes(b.payment_status) && b.status !== "cancelled";
+  const unpaid = ["momo", "mobile_money", "card"].includes(String(b.payment_method)) && !["paid", "succeeded", "success"].includes(b.payment_status) && b.status !== "cancelled" && !(Number(b.gift_applied ?? 0) > 0 && Number(b.amount_to_pay ?? 1) <= 0);
   const eta = b.tracking?.rider?.eta_minutes;
   const headline = b.status === "pending" ? t("trip.finding") : b.status === "collected" ? "Collected" : b.status === "arrived" ? (started ? t("trip.onTrip") : t("trip.arrived")) : b.status === "accepted" || b.status === "en-route" ? t("trip.onTheWay") : null;
 
@@ -416,9 +417,21 @@ export default function TripPage() {
               <span className="font-semibold">{money(b.fare_breakdown!.card_fee.amount)}</span>
             </div>
           )}
+          {Number(b.gift_applied ?? 0) > 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted">Paid with gift balance</span>
+              <span className="font-semibold text-emerald-700">− {money(b.gift_applied)}</span>
+            </div>
+          )}
+          {Number(b.gift_returned ?? 0) > 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted">Gift balance returned</span>
+              <span className="font-semibold">{money(b.gift_returned)}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between border-t border-line pt-2">
-            <span className="font-bold">Total</span>
-            <span className="text-xl font-extrabold">{money(b.payment_method === "card" ? b.fare_breakdown?.amount_due_by_card ?? b.total_fare : b.fare_breakdown?.amount_due ?? b.total_fare)}</span>
+            <span className="font-bold">{Number(b.gift_applied ?? 0) > 0 ? "Total to pay" : "Total"}</span>
+            <span className="text-xl font-extrabold">{money(Number(b.gift_applied ?? 0) > 0 && b.amount_to_pay !== undefined ? b.amount_to_pay : b.payment_method === "card" ? b.fare_breakdown?.amount_due_by_card ?? b.total_fare : b.fare_breakdown?.amount_due ?? b.total_fare)}</span>
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted">{PAYMENT_LABEL[b.payment_method] ?? b.payment_method}</span>
