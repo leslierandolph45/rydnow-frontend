@@ -360,7 +360,7 @@ function BookInner() {
       <div className="pb-40">
         <TopBar title="Confirm your booking" back={false} action={<Button variant="ghost" size="sm" onClick={() => setStep("plan")}>Edit</Button>} />
         <Card className="overflow-hidden p-0">
-          <Map height={190} pickup={pickup} dropoff={svc === "waste-bin" ? null : dropoff} stops={routeStops} />
+          <Map height={240} pickup={pickup} dropoff={svc === "waste-bin" ? null : dropoff} stops={routeStops} />
           <div className="space-y-1 p-4">
             <div className="flex items-start gap-3">
               <ServiceIcon value={svc} size={44} />
@@ -531,7 +531,7 @@ function BookInner() {
       {svcCfg && !svcCfg.bookable && <Notice tone="gold" className="mt-3">{meta.label} is paused right now. Please try again later.</Notice>}
 
       <div className="mt-4 overflow-hidden rounded-3xl ring-1 ring-line">
-        <Map height={180} pickup={pickup} dropoff={svc === "waste-bin" ? null : dropoff} me={pos} stops={routeStops} />
+        <Map height={230} pickup={pickup} dropoff={svc === "waste-bin" ? null : dropoff} me={pos} stops={routeStops} />
       </div>
 
       <div className="mt-3 space-y-2">

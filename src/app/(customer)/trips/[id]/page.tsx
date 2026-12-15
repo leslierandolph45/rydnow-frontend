@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AuthedImage } from "@/components/AuthedImage";
 import { Map } from "@/components/Map";
+import { MapSheet } from "@/components/MapSheet";
 import { useConfig, useConfirm, useQuery, useToast, useAction } from "@/components/providers";
 import { StopsProgress } from "@/components/Stops";
 import { CustomerAddStop, LiveWaitingTimer } from "@/components/MidTripStops";
@@ -169,6 +170,14 @@ export default function TripPage() {
     return () => clearInterval(t);
   }, []);
 
+  // ETA bubble on the map: pickup while the rider is coming, drop-off once the trip has started.
+  const mapEta = b?.tracking?.rider?.eta_minutes;
+  const mapLabels = useMemo(() => {
+    if (mapEta == null || !b || b.status === "arrived") return undefined;
+    const txt = mapEta <= 1 ? "1 min" : `${Math.round(mapEta)} min`;
+    return b.trip_started ? { dropoff: txt } : { pickup: txt };
+  }, [mapEta, b]);
+
   const riderPos = useMemo(() => {
     const r = b?.tracking?.rider;
     return r?.lat != null && r?.lng != null ? { lat: r.lat, lng: r.lng } : null;
@@ -194,6 +203,7 @@ export default function TripPage() {
   const canCancel = live && !started;
   const unpaid = ["momo", "mobile_money", "card"].includes(String(b.payment_method)) && !["paid", "succeeded", "success"].includes(b.payment_status) && b.status !== "cancelled" && !(Number(b.gift_applied ?? 0) > 0 && Number(b.amount_to_pay ?? 1) <= 0);
   const eta = b.tracking?.rider?.eta_minutes;
+  const sheetMode: boolean = !!live || b.status === "scheduled";
   const headline = b.status === "pending" ? t("trip.finding") : b.status === "collected" ? "Collected" : b.status === "arrived" ? (started ? t("trip.onTrip") : t("trip.arrived")) : b.status === "accepted" || b.status === "en-route" ? t("trip.onTheWay") : null;
 
   async function cancel() {
@@ -221,13 +231,21 @@ export default function TripPage() {
             <ShieldAlert className="h-4 w-4" /> SOS
           </button> : undefined} />
 
-      {live || b.status === "scheduled" ? (
-        <div className="-mx-4 overflow-hidden lg:mx-0 lg:rounded-3xl">
-          <Map height={b.status === "pending" ? 220 : 300} pickup={b.pickup} dropoff={b.destination} stops={(b.stops ?? []).map((st) => ({ lat: st.lat, lng: st.lng, done: st.status === "done" }))} rider={b.status === "pending" ? null : riderPos} />
-        </div>
-      ) : null}
-
-      <div className="relative z-10 -mt-5 space-y-3 lg:mt-3">
+      {sheetMode ? (
+        <MapSheet
+          peek={b.status === "pending" ? 330 : 380}
+          map={(pb) => (
+            <Map
+              height="100%"
+              paddingBottom={pb}
+              pickup={b.pickup}
+              dropoff={b.destination}
+              stops={(b.stops ?? []).map((st) => ({ lat: st.lat, lng: st.lng, done: st.status === "done" }))}
+              rider={b.status === "pending" ? null : riderPos}
+              labels={mapLabels}
+            />
+          )}
+        >
         {live && (
           <Card className="slide-up">
             {b.status === "pending" ? (
@@ -465,7 +483,255 @@ export default function TripPage() {
             </button>
           )}
         </div>
-      </div>
+        </MapSheet>
+      ) : (
+        <>
+          {b.status === "scheduled" ? (
+            <div className="-mx-4 overflow-hidden lg:mx-0 lg:rounded-3xl">
+              <Map height={300} pickup={b.pickup} dropoff={b.destination} stops={(b.stops ?? []).map((st) => ({ lat: st.lat, lng: st.lng, done: st.status === "done" }))} rider={null} />
+            </div>
+          ) : null}
+          <div className={`relative z-10 space-y-3 ${b.status === "scheduled" ? "-mt-5 lg:mt-3" : ""}`}>
+        {live && (
+          <Card className="slide-up">
+            {b.status === "pending" ? (
+              <Finding b={b} />
+            ) : (
+              <div className="flex items-center gap-3">
+                <div className="flex-1">
+                  <h2 className="text-xl font-extrabold text-brand-900">{headline}</h2>
+                  <p className="text-sm text-muted">{(() => {
+                    const next = b.trip_started ? (b.stops ?? []).find((st) => st.status !== "done" && st.status !== "skipped") : undefined;
+                    if (!next) return b.status_message;
+                    return next.status === "arrived" ? `Rider is at stop ${next.order} of ${b.stops.length}` : `Heading to stop ${next.order} of ${b.stops.length}`;
+                  })()}</p>
+                </div>
+                {eta != null && b.status !== "arrived" && (
+                  <div className="rounded-2xl bg-brand-700 px-3 py-2 text-center text-white">
+                    <p className="text-2xl font-extrabold leading-none">{eta}</p>
+                    <p className="text-[10px] font-semibold uppercase">min</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
+        )}
+        {b.status === "scheduled" && <Notice>Scheduled for {dateTime(b.scheduled_for)}. We&apos;ll find a rider shortly before.</Notice>}
+
+        {live && b.status !== "pending" && <RiderCard b={b} onChat={() => setChat(true)} onCall={() => void call()} calling={calling} />}
+        {info && <Notice>Calling through Rydnow&apos;s private line {info.number}. If it doesn&apos;t connect, use Message.</Notice>}
+
+        {live && b.start_pin && !started && <PinCard label={t("trip.pin")} hint={t("trip.pinHint")} pin={b.start_pin} />}
+        {live && b.service_type === "parcel" && b.handover_pin && !b.handover_verified && <PinCard label={t("trip.deliveryPin")} hint={t("trip.deliveryPinHint")} pin={b.handover_pin} />}
+
+        {live && <LiveWaitingTimer b={b} compact />}
+        {live && <CustomerAddStop b={b} onChange={() => void q.reload()} />}
+
+        {!!b.stops?.length && (live || b.status === "scheduled") && <StopsProgress stops={b.stops} started={!!started} showPins={b.service_type === "parcel"} title={`Your ${b.stops.length} stop${b.stops.length > 1 ? "s" : ""}`} />}
+
+        {live && (
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary" onClick={() => void shareTrip(id, toast)}>
+              <Share2 className="h-5 w-5" /> {t("trip.share")}
+            </Button>
+            <Button variant="secondary" onClick={() => setSos(true)} className="!text-red-700">
+              <ShieldAlert className="h-5 w-5" /> Safety
+            </Button>
+          </div>
+        )}
+
+        {b.status === "completed" && (
+          <Card className="text-center">
+            <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
+            <h2 className="mt-2 text-xl font-extrabold text-brand-900">{b.service_type === "parcel" ? "Delivered" : b.service_type === "waste-bin" ? (disposal ? "Disposed" : "Collected") : "You've arrived"}</h2>
+            <p className="text-sm text-muted">{dateTime(b.completed_at || b.created_at)}</p>
+          </Card>
+        )}
+        {b.status === "cancelled" && <Notice tone="grey" icon={<X className="h-5 w-5" />}>This booking was cancelled{b.cancellation_reason ? `: ${b.cancellation_reason}` : "."}{Number(b.cancellation_fee) > 0 ? ` A fee of ${money(b.cancellation_fee)} applied.` : ""}</Notice>}
+        {b.status === "failed" && (
+          <Notice tone="red">
+            {b.failure_reason || "We couldn't find a rider this time."} <Link href={`/book?service=${b.service_type}`} className="font-bold underline">Try again</Link>
+          </Notice>
+        )}
+
+        {b.status === "completed" && b.customer_rating == null && b.rider_id && (
+          <Card>
+            <h3 className="text-center text-lg font-bold">{t("trip.rate")}</h3>
+            <p className="text-center text-sm text-muted">Rate {b.rider_info?.first_name || "your rider"}</p>
+            <div className="mt-3">
+              <Stars value={rating} onChange={setRating} size={40} />
+            </div>
+            {rating > 0 && (
+              <div className="mt-4 space-y-3">
+                <div>
+                  <p className="mb-2 text-sm font-semibold">Add a tip? (100% goes to your rider)</p>
+                  <div className="grid grid-cols-4 gap-2">
+                    {TIPS.map((v) => (
+                      <button key={v} type="button" onClick={() => setTip(v)} aria-pressed={tip === v} className={`h-12 rounded-xl font-bold ring-1 ${tip === v ? "bg-gold-400 text-brand-900 ring-gold-500" : "bg-white ring-line"}`}>
+                        {v === "0" ? "No tip" : `GH₵${v}`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <Textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Anything to add? (optional)" aria-label="Comment" />
+                <Button block variant="gold" size="lg" onClick={() => void rate()} loading={busy === "rate"}>
+                  Submit rating
+                </Button>
+              </div>
+            )}
+          </Card>
+        )}
+        {b.customer_rating != null && (
+          <Card className="flex items-center justify-between">
+            <span className="font-semibold">You rated</span>
+            <Stars value={b.customer_rating} size={22} />
+          </Card>
+        )}
+
+        {/* Details & receipt */}
+        <Card className="space-y-3">
+          <div className="flex items-center gap-3">
+            <ServiceIcon value={b.service_type} size={40} />
+            <div className="flex-1">
+              <p className="font-bold">{service(b.service_type).label}</p>
+              <p className="text-xs text-muted">Booked {dateTime(b.created_at)}</p>
+            </div>
+            <StatusBadge status={b.status} started={started} />
+          </div>
+          <ol className="relative space-y-3 border-l-2 border-dashed border-line pl-4">
+            <li>
+              <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full bg-brand-700" />
+              <p className="text-xs font-semibold uppercase text-muted">{b.service_type === "waste-bin" ? "Collect from" : "Pickup"}</p>
+              <p className="font-semibold">{b.pickup.address}</p>
+              {b.pickup.landmark && <p className="text-xs text-muted">Near {b.pickup.landmark}</p>}
+            </li>
+            {(b.stops ?? []).map((st) => (
+              <li key={st.order}>
+                <span className={`absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full border-2 ${st.status === "done" ? "border-emerald-600 bg-emerald-600" : "border-brand-900 bg-white"}`} />
+                <p className="text-xs font-semibold uppercase text-muted">Stop {st.order}{st.added_mid_trip ? " · added during trip" : ""}{st.status === "skipped" ? " · skipped" : ""}</p>
+                <p className="font-semibold">{st.address}</p>
+                {(st.arrived_at || st.departed_at || st.completed_at) && (
+                  <p className="text-xs text-muted">
+                    {st.arrived_at ? `Arrived ${timeOnly(st.arrived_at)}` : ""}
+                    {st.departed_at || st.completed_at ? ` · Left ${timeOnly((st.departed_at || st.completed_at)!)}` : ""}
+                  </p>
+                )}
+                {st.status === "skipped" && st.skip_reason && <p className="text-xs text-muted">Skipped: {st.skip_reason}</p>}
+                {(() => {
+                  const w = b.waiting?.stops.find((x) => x.order === st.order);
+                  return w && Number(w.fee) > 0 ? <p className="text-xs font-semibold text-gold-800">Waiting charge {money(w.fee)} ({w.billable_minutes} paid min)</p> : null;
+                })()}
+              </li>
+            ))}
+            {b.destination && (
+              <li>
+                <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full bg-gold-400" />
+                <p className="text-xs font-semibold uppercase text-muted">Drop-off</p>
+                <p className="font-semibold">{b.destination.address}</p>
+              </li>
+            )}
+          </ol>
+          {(b.passenger_name || b.recipient_name) && <p className="text-sm text-muted">{b.service_type === "parcel" ? `Receiver: ${b.recipient_name}` : `Passenger: ${b.passenger_name}`}</p>}
+          {wasteText && (
+            <p className="text-sm">
+              <span className="font-semibold">Waste: </span>
+              {wasteText}
+              {wasteKind ? <span className="text-muted"> · {wasteKind}</span> : null}
+            </p>
+          )}
+        </Card>
+
+        {b.loading_proof?.photo_url && (
+          <Card className="space-y-3">
+            <p className="text-xs font-semibold uppercase text-muted">Loaded at {dateTime(b.loading_proof.captured_at || b.loading_proof.created_at)}</p>
+            <AuthedImage src={b.loading_proof.photo_url} alt="Photo of the waste being loaded" />
+          </Card>
+        )}
+
+        {disposal && (
+          <Card className="space-y-3" data-testid="disposal-proof">
+            <p className="text-xs font-semibold uppercase text-emerald-800">Disposed at {dateTime(disposal.at)}</p>
+            {disposal.proof.matched_site ? <p className="text-sm text-muted">{disposal.proof.matched_site}</p> : null}
+            <div className="overflow-hidden rounded-2xl">
+              <Map height={180} pickup={b.pickup} disposal={{ lat: disposal.proof.latitude, lng: disposal.proof.longitude }} />
+            </div>
+            <AuthedImage src={disposal.proof.photo_url} alt="Photo of where the waste was disposed" />
+          </Card>
+        )}
+
+        <Card className="space-y-2" aria-label="Receipt">
+          <h3 className="flex items-center gap-2 font-bold">
+            <Receipt className="h-5 w-5 text-brand-700" /> Payment
+          </h3>
+          {(b.fare_breakdown?.lines ?? []).map((l) => (
+            <div key={l.key} className="flex justify-between text-sm">
+              <span className="text-muted">{l.label}</span>
+              <span className="font-semibold">{money(l.amount)}</span>
+            </div>
+          ))}
+          {Number(b.tip_amount) > 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted">Tip</span>
+              <span className="font-semibold">{money(b.tip_amount)}</span>
+            </div>
+          )}
+          {b.payment_method === "card" && Number(b.fare_breakdown?.card_fee?.amount ?? 0) > 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted">{b.fare_breakdown!.card_fee.label || t("book.cardFee")}</span>
+              <span className="font-semibold">{money(b.fare_breakdown!.card_fee.amount)}</span>
+            </div>
+          )}
+          {Number(b.gift_applied ?? 0) > 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted">Paid with gift balance</span>
+              <span className="font-semibold text-emerald-700">− {money(b.gift_applied)}</span>
+            </div>
+          )}
+          {Number(b.gift_returned ?? 0) > 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted">Gift balance returned</span>
+              <span className="font-semibold">{money(b.gift_returned)}</span>
+            </div>
+          )}
+          <div className="flex items-center justify-between border-t border-line pt-2">
+            <span className="font-bold">{Number(b.gift_applied ?? 0) > 0 ? "Total to pay" : "Total"}</span>
+            <span className="text-xl font-extrabold">{money(Number(b.gift_applied ?? 0) > 0 && b.amount_to_pay !== undefined ? b.amount_to_pay : b.payment_method === "card" ? b.fare_breakdown?.amount_due_by_card ?? b.total_fare : b.fare_breakdown?.amount_due ?? b.total_fare)}</span>
+          </div>
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted">{PAYMENT_LABEL[b.payment_method] ?? b.payment_method}</span>
+            <Badge tone={b.payment_status === "paid" ? "green" : "gold"}>{b.payment_status.replace(/_/g, " ")}</Badge>
+          </div>
+          {unpaid && (
+            <Button block onClick={() => setPaying(true)}>
+              Pay now
+            </Button>
+          )}
+          <button type="button" onClick={() => void navigator.clipboard?.writeText(b.reference).then(() => toast("success", "Reference copied"))} className="flex h-10 items-center gap-1 text-xs font-semibold text-muted">
+            <Copy className="h-3.5 w-3.5" /> {b.reference}
+          </button>
+        </Card>
+
+        {canCancel && (
+          <div className="text-center">
+            <Button variant="ghost" className="!text-red-600" onClick={() => void cancel()} loading={busy === "cancel"}>
+              {t("trip.cancel")}
+            </Button>
+            <p className="text-xs text-muted">{inFree ? (freeUntil ? `Free to cancel until ${timeOnly(b.free_cancellation_until)}` : "Free to cancel until a rider accepts") : `Cancellation fee ${money(fee)}`}</p>
+          </div>
+        )}
+        <div className="flex justify-center gap-4 text-sm">
+          <Link href={`/support?booking=${b.id}`} className="font-semibold text-brand-700">
+            Report a problem
+          </Link>
+          {!live && (
+            <button type="button" onClick={() => router.push(`/book?service=${b.service_type}`)} className="font-semibold text-brand-700">
+              Book again
+            </button>
+          )}
+        </div>
+          </div>
+        </>
+      )}
 
       <ChatSheet bookingId={id} open={chat} onClose={() => setChat(false)} as="customer" />
       <SosSheet bookingId={id} open={sos} onClose={() => setSos(false)} />

@@ -1,179 +1,447 @@
 "use client";
 
-import "leaflet/dist/leaflet.css";
-import L from "leaflet";
+import "maplibre-gl/dist/maplibre-gl.css";
+import * as maplibregl from "maplibre-gl";
+maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+import type { GeoJSONSource, Map as MLMap, Marker as MLMarker, StyleSpecification } from "maplibre-gl";
 import { LocateFixed } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
-import { Circle, CircleMarker, MapContainer, Marker, Polyline, TileLayer, useMap, useMapEvents } from "react-leaflet";
+import { useEffect, useRef, useState } from "react";
+import { bearing, fetchRoadRoute, metresBetween, straightRoute, type RoadRoute } from "@/lib/route";
+import MapViewLeaflet, { ACCRA as L_ACCRA, type MapProps } from "./MapViewLeaflet";
 
-export const ACCRA: [number, number] = [5.6037, -0.187];
+export const ACCRA = L_ACCRA;
+export type { MapProps };
 type LL = { lat: number; lng: number };
 type MaybeLL = { lat: number | null; lng: number | null } | null | undefined;
 const ok = (p: MaybeLL): LL | null => (p && p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null);
 
+// Free, no-key vector tiles from OpenFreeMap (OpenMapTiles / OpenStreetMap data).
+const VECTOR_STYLE = process.env.NEXT_PUBLIC_MAP_STYLE_URL || "https://tiles.openfreemap.org/styles/positron";
+// An admin-configured raster tile URL (existing option) still wins.
 const CUSTOM_TILES = process.env.NEXT_PUBLIC_MAP_TILE_URL || "";
+const CUSTOM_ATTR = process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION || "&copy; OpenStreetMap contributors";
 
-function pin(color: string, label: string) {
-  return L.divIcon({
-    className: "",
-    iconSize: [34, 44],
-    iconAnchor: [17, 42],
-    html: `<div aria-label="${label}" style="position:relative;width:34px;height:44px;filter:drop-shadow(0 6px 8px rgba(11,30,91,.35))">
-      <svg viewBox="0 0 24 32" width="34" height="44"><path d="M12 0C5.4 0 0 5.3 0 11.9 0 20.8 12 32 12 32s12-11.2 12-20.1C24 5.3 18.6 0 12 0z" fill="${color}"/><circle cx="12" cy="12" r="4.6" fill="#fff"/></svg></div>`,
-  });
-}
-const PICKUP = pin("#1739A8", "Pickup");
-function stopIcon(n: number, done: boolean) {
-  return L.divIcon({
-    className: "",
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
-    html: `<div aria-label="Stop ${n}" style="width:30px;height:30px;border-radius:999px;background:${done ? "#16a34a" : "#fff"};border:3px solid ${done ? "#16a34a" : "#0B1E5B"};color:${done ? "#fff" : "#0B1E5B"};display:flex;align-items:center;justify-content:center;font:800 13px/1 Inter,system-ui,sans-serif;box-shadow:0 4px 10px rgba(11,30,91,.35)">${done ? "✓" : n}</div>`,
-  });
-}
-const DROPOFF = pin("#F5B000", "Drop-off");
-const DISPOSAL = pin("#0f8a5f", "Disposal");
-function riderIcon(heading = 0) {
-  return L.divIcon({
-    className: "",
-    iconSize: [44, 44],
-    iconAnchor: [22, 22],
-    html: `<div style="width:44px;height:44px;position:relative">
-      <span style="position:absolute;inset:6px;border-radius:999px;background:rgba(245,176,0,.45)"></span>
-      <div style="position:absolute;inset:4px;border-radius:999px;background:#0B1E5B;border:3px solid #FFC83D;display:flex;align-items:center;justify-content:center;transform:rotate(${heading}deg);box-shadow:0 6px 14px rgba(11,30,91,.45)">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#FFC83D" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M15 5h3l2.5 6M5.5 17 9 10.5h6l3.5 6.5M12 10.5 10.5 6H8"/></svg>
-      </div></div>`,
-  });
+const BRAND = "#1739A8";
+const NAVY = "#0B1E5B";
+const GOLD = "#F5B000";
+
+function styleFor(): string | StyleSpecification {
+  if (!CUSTOM_TILES) return VECTOR_STYLE;
+  return {
+    version: 8,
+    sources: { custom: { type: "raster", tiles: [CUSTOM_TILES], tileSize: 256, maxzoom: 19, attribution: CUSTOM_ATTR } },
+    layers: [{ id: "custom", type: "raster", source: "custom" }],
+  };
 }
 
-function Fit({ points, padding = 60 }: { points: LL[]; padding?: number }) {
-  const map = useMap();
-  const key = points.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join("|");
-  useEffect(() => {
-    // Leaflet throws if a view change lands after the map was torn down (fast navigation); animation is off
-    // for that reason and the call is guarded.
+/** Soften the basemap so the route and markers stand out, Uber-style. */
+function tuneStyle(map: MLMap) {
+  if (CUSTOM_TILES) return;
+  const set = (id: string, prop: string, value: unknown) => {
     try {
-      if (points.length === 1) map.setView([points[0]!.lat, points[0]!.lng], Math.max(map.getZoom(), 15), { animate: false });
-      else if (points.length > 1) map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng] as [number, number])), { padding: [padding, padding], maxZoom: 16, animate: false });
+      if (map.getLayer(id)) map.setPaintProperty(id, prop as never, value as never);
     } catch {
-      /* map already removed */
+      /* layer differs between style versions */
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, map]);
-  return null;
+  };
+  set("background", "background-color", "#f3f4f6");
+  set("park", "fill-color", "#e3efe0");
+  set("landcover_wood", "fill-color", "#e3efe0");
+  set("water", "fill-color", "#c9dcf2");
+  set("waterway", "line-color", "#c9dcf2");
+  set("building", "fill-color", "#e9ebef");
+  set("highway_minor", "line-color", "#ffffff");
+  set("highway_major_inner", "line-color", "#ffffff");
+  set("highway_major_casing", "line-color", "#dfe3ea");
+  set("highway_motorway_inner", "line-color", "#fdf6e3");
+  for (const id of ["label_city", "label_town", "label_village", "label_other"]) {
+    set(id, "text-color", "#5b6475");
+    set(id, "text-halo-color", "#ffffff");
+  }
 }
 
-function Picker({ onMove }: { onMove: (c: LL) => void }) {
-  const cb = useRef(onMove);
+function el(html: string, cls = "") {
+  const d = document.createElement("div");
+  d.className = cls;
+  d.innerHTML = html;
+  return d;
+}
+
+const pickupHtml = (label?: string) => `
+  <div class="rn-mk rn-pickup" aria-label="Pickup">
+    ${label ? `<div class="rn-label"><span class="rn-label-k">Pickup</span><span class="rn-label-v">${label}</span></div>` : ""}
+    <div class="rn-dot rn-dot-pickup"><span></span></div>
+    <div class="rn-stem"></div>
+  </div>`;
+const dropoffHtml = (label?: string) => `
+  <div class="rn-mk rn-dropoff" aria-label="Drop-off">
+    ${label ? `<div class="rn-label rn-label-dark"><span class="rn-label-k">Drop-off</span><span class="rn-label-v">${label}</span></div>` : ""}
+    <div class="rn-sq"><span></span></div>
+    <div class="rn-stem"></div>
+  </div>`;
+const stopHtml = (n: number, done: boolean) => `
+  <div class="rn-stop ${done ? "rn-stop-done" : ""}" aria-label="Stop ${n}">${done ? "✓" : n}</div>`;
+const disposalHtml = () => `<div class="rn-stop rn-disposal" aria-label="Disposal site">♻</div>`;
+const meHtml = () => `<div class="rn-me" aria-label="You are here"><span class="rn-me-pulse"></span><span class="rn-me-dot"></span></div>`;
+// Top-down motorbike with rider, pointing up (north) at heading 0. Rydnow riders ride motorbikes: never a car.
+const bikeSvg = (size: number) => `
+      <svg viewBox="0 0 40 64" width="${(size * 40) / 64}" height="${size}">
+        <ellipse cx="20" cy="33" rx="12" ry="27" fill="rgba(11,30,91,.16)"/>
+        <rect x="17" y="3" width="6" height="15" rx="3" fill="#111827" stroke="#fff" stroke-width="1.2"/>
+        <rect x="17" y="46" width="6" height="15" rx="3" fill="#111827" stroke="#fff" stroke-width="1.2"/>
+        <path d="M20 12v12" stroke="${NAVY}" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M9 17.5c3.5-2.4 18.5-2.4 22 0" stroke="#111827" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="8.6" cy="17.5" r="2" fill="${GOLD}"/><circle cx="31.4" cy="17.5" r="2" fill="${GOLD}"/>
+        <path d="M13 25c0-3 14-3 14 0l-1.2 17c0 3.5-11.6 3.5-11.6 0z" fill="${NAVY}" stroke="#fff" stroke-width="1.4"/>
+        <path d="M14.5 27.5c1.8-1.6 9.2-1.6 11 0l-.6 3.2h-9.8z" fill="${GOLD}"/>
+        <rect x="14.6" y="32" width="10.8" height="8.5" rx="4" fill="#2a4fc4"/>
+        <circle cx="20" cy="31.5" r="6.2" fill="#F1C9A5" stroke="#fff" stroke-width="1.4"/>
+        <path d="M13.9 31.2a6.1 6.1 0 0 1 12.2 0c-1.5-1.2-3.6-1.8-6.1-1.8s-4.6.6-6.1 1.8z" fill="${BRAND}"/>
+        <rect x="14.8" y="42.5" width="10.4" height="2.4" rx="1.2" fill="#ef4444"/>
+      </svg>`;
+const riderHtml = () => `
+  <div class="rn-rider" aria-label="Rider">
+    <div class="rn-rider-halo"></div>
+    <div class="rn-rider-body">${bikeSvg(46)}</div>
+  </div>`;
+const nearbyHtml = () => `<div class="rn-nearby" aria-label="Nearby rider">${bikeSvg(32)}</div>`;
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+function webglOk() {
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+export default function MapView(props: MapProps) {
+  const [fallback, setFallback] = useState(false);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    cb.current = onMove;
-  });
-  const map = useMapEvents({
-    moveend: () => {
-      const c = map.getCenter();
-      cb.current({ lat: c.lat, lng: c.lng });
-    },
-  });
-  return null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!webglOk()) setFallback(true);
+    setReady(true);
+  }, []);
+  if (!ready) return <div className="skeleton h-full w-full" aria-label="Loading map" />;
+  if (fallback) return <MapViewLeaflet {...props} />;
+  return <VectorMap {...props} onFail={() => setFallback(true)} />;
 }
 
-function LocateButton({ me }: { me?: LL | null }) {
-  const map = useMap();
-  if (!me) return null;
-  return (
-    <button
-      type="button"
-      aria-label="Centre on my location"
-      onClick={() => map.setView([me.lat, me.lng], 16, { animate: true })}
-      className="absolute bottom-4 right-3 z-[500] flex h-12 w-12 items-center justify-center rounded-full bg-white text-brand-700 shadow-lg ring-1 ring-line"
-    >
-      <LocateFixed className="h-5 w-5" />
-    </button>
-  );
-}
+function VectorMap({
+  height = 280,
+  pickup: rawPickup,
+  dropoff: rawDropoff,
+  disposal: rawDisposal,
+  stops: rawStops,
+  rider,
+  me,
+  heat,
+  picker,
+  fit = true,
+  className = "",
+  interactive = true,
+  route: showRoute = true,
+  labels,
+  nearby,
+  paddingBottom = 0,
+  onFail,
+}: MapProps & { onFail: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MLMap | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [located, setLocated] = useState<LL | null>(null);
+  const markers = useRef<Record<string, MLMarker[]>>({});
+  const riderMarker = useRef<MLMarker | null>(null);
+  const riderAnim = useRef<number | null>(null);
+  const riderLast = useRef<(LL & { heading: number }) | null>(null);
+  const userMoved = useRef(false);
 
-export type MapProps = {
-  height?: number | string;
-  pickup?: MaybeLL;
-  dropoff?: MaybeLL;
-  /** Where the waste was disposed. Drawn in green, separate from a ride drop-off. */
-  disposal?: MaybeLL;
-  /** Intermediate stops, in order. `done` shows a green tick. */
-  stops?: ({ lat: number | null; lng: number | null; done?: boolean } | null)[];
-  rider?: (LL & { heading?: number }) | null;
-  me?: LL | null;
-  heat?: { lat: number; lng: number; count: number }[];
-  picker?: { onMove: (c: LL) => void; initial?: LL | null; label?: string };
-  fit?: boolean;
-  className?: string;
-  interactive?: boolean;
-};
-
-export default function MapView({ height = 280, pickup: rawPickup, dropoff: rawDropoff, disposal: rawDisposal, stops: rawStops, rider, me, heat, picker, fit = true, className = "", interactive = true }: MapProps) {
   const pickup = ok(rawPickup);
   const dropoff = ok(rawDropoff);
   const disposal = ok(rawDisposal);
-  const pk = pickup ? `${pickup.lat},${pickup.lng}` : "";
-  const dk = dropoff ? `${dropoff.lat},${dropoff.lng}` : "";
-  const dispK = disposal ? `${disposal.lat},${disposal.lng}` : "";
   const stops = (rawStops ?? []).map((s) => (ok(s) ? { ...ok(s)!, done: !!s?.done } : null)).filter((s): s is LL & { done: boolean } => !!s);
-  const sk = stops.map((s) => `${s.lat},${s.lng}`).join("|");
-  const route: [number, number][] = [pickup, ...stops, dropoff].filter((p): p is LL => !!p).map((p) => [p.lat, p.lng]);
-  const fitPoints = useMemo(() => {
-    const pts: LL[] = [];
-    if (pickup) pts.push(pickup);
-    stops.forEach((s) => pts.push(s));
-    if (dropoff) pts.push(dropoff);
-    if (disposal) pts.push(disposal);
-    if (rider) pts.push(rider);
-    if (!pts.length && heat?.length) heat.forEach((h) => pts.push(h));
-    if (!pts.length && me) pts.push(me);
-    return pts;
+  const key = JSON.stringify([pickup, dropoff, disposal, stops, rider ? [rider.lat, rider.lng] : null, picker ? 1 : 0]);
+  const routePts: LL[] = [pickup, ...stops, dropoff].filter((p): p is LL => !!p);
+  const routeKey = routePts.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(";");
+  const [road, setRoad] = useState<RoadRoute | null>(null);
+
+  // Create the map once.
+  useEffect(() => {
+    if (!box.current) return;
+    const start = picker?.initial ?? pickup ?? me ?? { lat: ACCRA[0], lng: ACCRA[1] };
+    let map: MLMap;
+    try {
+      map = new maplibregl.Map({
+        container: box.current,
+        style: styleFor(),
+        center: [start.lng, start.lat],
+        zoom: 14,
+        maxZoom: 19,
+        attributionControl: { compact: true },
+        interactive,
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+      });
+    } catch {
+      onFail();
+      return;
+    }
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
+    mapRef.current = map;
+    let loadedOnce = false;
+    const failTimer = setTimeout(() => {
+      if (!loadedOnce) onFail();
+    }, 12000);
+    map.on("style.load", () => {
+      try {
+        map.setProjection({ type: "mercator" });
+      } catch {
+        /* older styles */
+      }
+      tuneStyle(map);
+    });
+    map.on("load", () => {
+      loadedOnce = true;
+      clearTimeout(failTimer);
+      map.addSource("rn-route", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [] } } });
+      map.addLayer({ id: "rn-route-casing", type: "line", source: "rn-route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": 9, "line-opacity": 0.95 } });
+      map.addLayer({ id: "rn-route-line", type: "line", source: "rn-route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": BRAND, "line-width": 5 } });
+      map.addSource("rn-heat", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "rn-heat", type: "circle", source: "rn-heat", paint: { "circle-radius": ["get", "r"], "circle-color": ["get", "c"], "circle-opacity": ["get", "o"], "circle-blur": 0.6 } });
+      setLoaded(true);
+    });
+    map.on("error", (e) => {
+      // Tile hiccups are normal; only a style that never loads triggers the fallback (timer above).
+      void e;
+    });
+    const moved = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent) userMoved.current = true;
+    };
+    map.on("dragstart", moved);
+    map.on("zoomstart", moved);
+    const ro = new ResizeObserver(() => map.resize());
+    ro.observe(box.current);
+    return () => {
+      clearTimeout(failTimer);
+      ro.disconnect();
+      if (riderAnim.current) cancelAnimationFrame(riderAnim.current);
+      map.remove();
+      mapRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pk, dk, dispK, sk, rider, heat, me]);
-  const start = picker?.initial ?? pickup ?? me ?? { lat: ACCRA[0], lng: ACCRA[1] };
-  const max = heat?.reduce((a, h) => Math.max(a, h.count), 1) ?? 1;
+  }, []);
+
+  // Road route.
+  useEffect(() => {
+    if (!showRoute || picker || routePts.length < 2) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setRoad(null);
+      return;
+    }
+    let stop = false;
+    setRoad(straightRoute(routePts));
+    fetchRoadRoute(routePts).then((r) => {
+      if (!stop) setRoad(r);
+    });
+    return () => {
+      stop = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeKey, showRoute, !!picker]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const src = map.getSource("rn-route") as GeoJSONSource | undefined;
+    src?.setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: road?.coords ?? [] } });
+    if (road) {
+      map.setPaintProperty("rn-route-line", "line-dasharray", road.source === "straight" ? [0.2, 1.8] : [1, 0]);
+    }
+  }, [road, loaded]);
+
+  // Markers.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const clear = (k: string) => {
+      markers.current[k]?.forEach((m) => m.remove());
+      markers.current[k] = [];
+    };
+    const add = (k: string, lngLat: LL, node: HTMLElement, anchor: maplibregl.PositionAnchor = "bottom") => {
+      const m = new maplibregl.Marker({ element: node, anchor }).setLngLat([lngLat.lng, lngLat.lat]).addTo(map);
+      (markers.current[k] ??= []).push(m);
+    };
+    ["pickup", "dropoff", "stops", "disposal", "me", "nearby"].forEach(clear);
+
+    const pickupLabel = labels?.pickup ? esc(labels.pickup) : "";
+    const dropLabel = labels?.dropoff ? esc(labels.dropoff) : "";
+    if (pickup && !picker) add("pickup", pickup, el(pickupHtml(pickupLabel)));
+    stops.forEach((s, i) => add("stops", s, el(stopHtml(i + 1, s.done)), "center"));
+    if (dropoff) add("dropoff", dropoff, el(dropoffHtml(dropLabel)));
+    if (disposal) add("disposal", disposal, el(disposalHtml()), "center");
+    const you = located ?? me;
+    if (you && (!rider || located)) add("me", you, el(meHtml()), "center");
+    (nearby ?? []).forEach((n, i) => {
+      const node = el(nearbyHtml());
+      node.style.transform = `rotate(${n.heading ?? (i * 67) % 360}deg)`;
+      add("nearby", n, node, "center");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, loaded, labels?.pickup, labels?.dropoff, located, JSON.stringify(nearby ?? []), JSON.stringify(me ?? null)]);
+
+  // Rider: smooth glide between updates, rotated to heading.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    if (!rider) {
+      riderMarker.current?.remove();
+      riderMarker.current = null;
+      riderLast.current = null;
+      return;
+    }
+    if (!riderMarker.current) {
+      riderMarker.current = new maplibregl.Marker({ element: el(riderHtml()), anchor: "center", rotationAlignment: "map" }).setLngLat([rider.lng, rider.lat]).addTo(map);
+      riderLast.current = { ...rider, heading: rider.heading ?? 0 };
+      setRiderRotation(riderMarker.current, rider.heading ?? 0);
+      return;
+    }
+    const from = riderLast.current ?? { ...rider, heading: 0 };
+    const dist = metresBetween(from, rider);
+    let heading = rider.heading;
+    if (heading == null) heading = dist > 8 ? bearing(from, rider) : from.heading;
+    riderLast.current = { lat: rider.lat, lng: rider.lng, heading };
+    const marker = riderMarker.current;
+    setRiderRotation(marker, heading);
+    if (riderAnim.current) cancelAnimationFrame(riderAnim.current);
+    if (dist > 2000) {
+      marker.setLngLat([rider.lng, rider.lat]);
+      return;
+    }
+    const t0 = performance.now();
+    const dur = 1400;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / dur);
+      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      marker.setLngLat([from.lng + (rider.lng - from.lng) * e, from.lat + (rider.lat - from.lat) * e]);
+      if (k < 1) riderAnim.current = requestAnimationFrame(step);
+    };
+    riderAnim.current = requestAnimationFrame(step);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rider?.lat, rider?.lng, rider?.heading, loaded]);
+
+  // Heat (rider demand screen).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const max = heat?.reduce((a, h) => Math.max(a, h.count), 1) ?? 1;
+    (map.getSource("rn-heat") as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: (heat ?? []).map((h) => {
+        const f = h.count / max;
+        return { type: "Feature", properties: { r: 30 + f * 50, c: f > 0.66 ? "#dc2626" : f > 0.33 ? GOLD : "#1F48D6", o: 0.28 + f * 0.3 }, geometry: { type: "Point", coordinates: [h.lng, h.lat] } };
+      }),
+    });
+  }, [heat, loaded]);
+
+  // Fit bounds.
+  const fitKey = `${key}|${road?.coords.length ?? 0}|${paddingBottom}`;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded || !fit || picker || userMoved.current) return;
+    const pts: [number, number][] = [];
+    if (pickup) pts.push([pickup.lng, pickup.lat]);
+    stops.forEach((s) => pts.push([s.lng, s.lat]));
+    if (dropoff) pts.push([dropoff.lng, dropoff.lat]);
+    if (disposal) pts.push([disposal.lng, disposal.lat]);
+    if (rider) pts.push([rider.lng, rider.lat]);
+    road?.coords.forEach((c) => pts.push(c));
+    if (!pts.length && me) pts.push([me.lng, me.lat]);
+    if (!pts.length) return;
+    try {
+      // Never leave camera padding set: MapLibre adds it on top of fitBounds padding, which zooms small maps far out.
+      map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+      const h = map.getContainer().clientHeight;
+      const w = map.getContainer().clientWidth;
+      const cap = (v: number, size: number) => Math.max(0, Math.min(v, Math.floor(size * 0.28)));
+      if (pts.length === 1) map.easeTo({ center: pts[0], zoom: Math.max(map.getZoom(), 15), duration: 0, offset: [0, -paddingBottom / 2] });
+      else {
+        const b = pts.reduce((acc, p) => acc.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
+        const top = labels?.pickup || labels?.dropoff ? 64 : 48;
+        map.fitBounds(b, { padding: { top: cap(top, h), bottom: Math.min(36 + paddingBottom, Math.max(0, Math.floor(h - cap(top, h) - 90))), left: cap(40, w), right: cap(40, w) }, maxZoom: 16, duration: 0 });
+      }
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitKey, loaded]);
+
+  // Picker: report centre when the map stops moving.
+  const pickCb = useRef(picker?.onMove);
+  useEffect(() => {
+    pickCb.current = picker?.onMove;
+  });
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !picker) return;
+    const h = () => {
+      const c = map.getCenter();
+      pickCb.current?.({ lat: c.lat, lng: c.lng });
+    };
+    map.on("moveend", h);
+    return () => {
+      map.off("moveend", h);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, !!picker]);
+
+  const you = located ?? me;
+  function locate() {
+    const map = mapRef.current;
+    if (!map) return;
+    const go = (p: LL) => {
+      setLocated(p);
+      userMoved.current = true;
+      map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 16), duration: 600, offset: [0, -paddingBottom / 2] });
+    };
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition((pos) => go({ lat: pos.coords.latitude, lng: pos.coords.longitude }), () => you && go(you), { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 });
+    } else if (you) go(you);
+  }
+
   return (
     <div className={`relative isolate overflow-hidden ${className}`} style={{ height }}>
-      <MapContainer center={[start.lat, start.lng]} zoom={14} maxZoom={CUSTOM_TILES ? 19 : 16} zoomControl={false} scrollWheelZoom={interactive} dragging={interactive} touchZoom={interactive} doubleClickZoom={interactive} style={{ height: "100%", width: "100%" }} attributionControl>
-        {CUSTOM_TILES ? (
-          <TileLayer url={CUSTOM_TILES} attribution={process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION || "&copy; OpenStreetMap contributors"} maxZoom={19} />
-        ) : (
-          <>
-            <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" attribution="Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" maxZoom={16} />
-            <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}" maxZoom={16} />
-          </>
-        )}
-        {fit && !picker && <Fit points={fitPoints} />}
-        {picker && <Picker onMove={picker.onMove} />}
-        {route.length > 1 && (
-          <>
-            <Polyline positions={route} pathOptions={{ color: "#0B1E5B", weight: 9, opacity: 0.12 }} />
-            <Polyline positions={route} pathOptions={{ color: "#1739A8", weight: 4, opacity: 0.9, dashArray: "1 8", lineCap: "round" }} />
-          </>
-        )}
-        {stops.map((s, i) => (
-          <Marker key={`${i}-${s.lat}-${s.lng}-${s.done}`} position={[s.lat, s.lng]} icon={stopIcon(i + 1, s.done)} keyboard={false} />
-        ))}
-        {pickup && !picker && <Marker position={[pickup.lat, pickup.lng]} icon={PICKUP} keyboard={false} />}
-        {dropoff && <Marker position={[dropoff.lat, dropoff.lng]} icon={DROPOFF} keyboard={false} />}
-        {disposal && <Marker position={[disposal.lat, disposal.lng]} icon={DISPOSAL} keyboard={false} />}
-        {rider && <Marker position={[rider.lat, rider.lng]} icon={riderIcon(rider.heading)} keyboard={false} zIndexOffset={500} />}
-        {me && !rider && <CircleMarker center={[me.lat, me.lng]} radius={8} pathOptions={{ color: "#fff", weight: 3, fillColor: "#1F48D6", fillOpacity: 1 }} />}
-        {heat?.map((h, i) => (
-          <Circle key={i} center={[h.lat, h.lng]} radius={350 + (h.count / max) * 900} pathOptions={{ stroke: false, fillColor: h.count / max > 0.66 ? "#dc2626" : h.count / max > 0.33 ? "#F5B000" : "#1F48D6", fillOpacity: 0.28 + (h.count / max) * 0.3 }} />
-        ))}
-        <LocateButton me={me} />
-      </MapContainer>
+      <div ref={box} className="rn-map h-full w-full" role="region" aria-label="Map" />
+      {!loaded && <div className="skeleton absolute inset-0" aria-label="Loading map" />}
+      {interactive && (
+        <button
+          type="button"
+          aria-label="Centre on my location"
+          onClick={locate}
+          style={{ bottom: 14 + paddingBottom }}
+          className="absolute right-3 z-[5] flex h-11 w-11 items-center justify-center rounded-full bg-white text-brand-700 shadow-[0_4px_14px_rgba(11,30,91,.22)] ring-1 ring-black/5 transition active:scale-95"
+        >
+          <LocateFixed className="h-5 w-5" />
+        </button>
+      )}
       {picker && (
-        <div className="pointer-events-none absolute left-1/2 top-1/2 z-[600] -translate-x-1/2 -translate-y-full" aria-hidden>
-          <div className="mb-1 whitespace-nowrap rounded-full bg-brand-900 px-3 py-1 text-xs font-bold text-white shadow">{picker.label ?? "Move the map to set the pin"}</div>
-          <svg viewBox="0 0 24 32" width="40" height="52" className="mx-auto drop-shadow-lg">
-            <path d="M12 0C5.4 0 0 5.3 0 11.9 0 20.8 12 32 12 32s12-11.2 12-20.1C24 5.3 18.6 0 12 0z" fill="#1739A8" />
-            <circle cx="12" cy="12" r="4.6" fill="#FFC83D" />
-          </svg>
+        <div className="pointer-events-none absolute left-1/2 top-1/2 z-[6] -translate-x-1/2 -translate-y-full" aria-hidden>
+          <div className="mx-auto mb-1.5 w-max whitespace-nowrap rounded-full bg-brand-900 px-3 py-1 text-xs font-bold text-white shadow-lg">{picker.label ?? "Move the map to set the pin"}</div>
+          <div className="rn-mk mx-auto w-max">
+            <div className="rn-dot rn-dot-pickup"><span></span></div>
+            <div className="rn-stem"></div>
+          </div>
         </div>
       )}
     </div>
   );
+}
+
+function setRiderRotation(marker: MLMarker, heading: number) {
+  const body = marker.getElement().querySelector<HTMLElement>(".rn-rider-body");
+  if (body) body.style.transform = `rotate(${heading}deg)`;
 }
