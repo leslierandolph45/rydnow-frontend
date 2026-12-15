@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.rydnow.app",
+      "sha256_cert_fingerprints": [
+        "46:26:AB:91:BB:03:56:78:28:29:76:D5:84:12:F9:55:22:C7:9E:9E:88:2A:AB:A9:3E:8C:F3:51:4C:0E:D0:17"
+      ]
+    }
+  }
+]
