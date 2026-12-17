@@ -1299,5 +1299,20 @@
   "Your rider accepted the extra stops. The fare is now {money}.": "Wo okada kafoɔ agye gyinabea foforɔ no. Ɛboɔ no yɛ {money} seesei.",
   "Your rider accepted the extra stop. The fare is now {money}.": "Wo okada kafoɔ agye gyinabea foforɔ no. Ɛboɔ no yɛ {money} seesei.",
   "{n} stop": "Gyinabea {n}",
-  "{n} stops": "Gyinabea {n}"
+  "{n} stops": "Gyinabea {n}",
+  "Trouble signing in or signing up? Email us at": "Wohia mmoa wɔ login anaa akawntbɔ mu? Fa email kɔma yɛn wɔ",
+  "Didn't get a code or having trouble? Email us at": "Woannya code no anaa wowɔ ɔhaw? Fa email kɔma yɛn wɔ",
+  "Email support": "Fa email kɔma mmoa kuo no",
+  "Registration, trip, payment or account problems:": "Akawntbɔ, akwantuo, tua anaa akawnt ho haw:",
+  "Need to send documents or follow up by email? Write to": "Wopɛ sɛ wode nkrataa kɔma yɛn anaa wode email di akyi? Kyerɛw kɔ",
+  "To change your number, contact support at": "Sɛ wopɛ sɛ wosesa wo nɔma a, kɔ mmoa kuo no so wɔ",
+  "Problem with a top-up, card or payment? Email us at": "Sika a wode ka ho, kaad anaa tua ho ɔhaw? Fa email kɔma yɛn wɔ",
+  "Problem with a top-up, payout or cash-out? Email us at": "Sika a wode ka ho, akatua a woyi anaa cash-out ho ɔhaw? Fa email kɔma yɛn wɔ",
+  "Charged but not updated, or need help? Email us at": "Wogyee wo sika nanso wɔansesa no, anaa wohia mmoa? Fa email kɔma yɛn wɔ",
+  "Problem buying, redeeming or using a gift card? Email us at": "Gift card tɔ, gye anaa de di dwuma ho ɔhaw? Fa email kɔma yɛn wɔ",
+  "Still stuck with this booking? Email us at": "Woda so nya ɔhaw wɔ saa booking yi ho? Fa email kɔma yɛn wɔ",
+  "Need help with this trip, cancellation or payment? Email us at": "Wohia mmoa wɔ saa akwantuo, gyae anaa tua yi ho? Fa email kɔma yɛn wɔ",
+  "Need help with your documents or approval? Email us at": "Wohia mmoa wɔ wo nkrataa anaa approval ho? Fa email kɔma yɛn wɔ",
+  "Need help with a service approval? Email us at": "Wohia mmoa wɔ dwumadie bi approval ho? Fa email kɔma yɛn wɔ",
+  "Need help with your approval? Email us at": "Wohia mmoa wɔ w'approval ho? Fa email kɔma yɛn wɔ"
 }

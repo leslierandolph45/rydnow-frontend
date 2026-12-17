@@ -1299,5 +1299,20 @@
   "Your rider accepted the extra stops. The fare is now {money}.": "Mahayinka ya karɓi ƙarin tashoshi. Farashin yanzu {money}.",
   "Your rider accepted the extra stop. The fare is now {money}.": "Mahayinka ya karɓi ƙarin tasha. Farashin yanzu {money}.",
   "{n} stop": "Tasha {n}",
-  "{n} stops": "Tashoshi {n}"
+  "{n} stops": "Tashoshi {n}",
+  "Trouble signing in or signing up? Email us at": "Kana da matsala wajen shiga ko yin rajista? Aika mana imel a",
+  "Didn't get a code or having trouble? Email us at": "Ba ka sami lambar ba ko kana da matsala? Aika mana imel a",
+  "Email support": "Aika imel ga tallafi",
+  "Registration, trip, payment or account problems:": "Matsalolin rajista, tafiya, biya ko asusu:",
+  "Need to send documents or follow up by email? Write to": "Kana son aika takardu ko bin diddigi ta imel? Rubuta zuwa",
+  "To change your number, contact support at": "Don canza lambarka, tuntuɓi tallafi a",
+  "Problem with a top-up, card or payment? Email us at": "Matsala wajen ƙara kuɗi, kati ko biya? Aika mana imel a",
+  "Problem with a top-up, payout or cash-out? Email us at": "Matsala wajen ƙara kuɗi, biyan kuɗi ko cire kuɗi? Aika mana imel a",
+  "Charged but not updated, or need help? Email us at": "An cire kuɗi amma ba a sabunta ba, ko kana bukatar taimako? Aika mana imel a",
+  "Problem buying, redeeming or using a gift card? Email us at": "Matsala wajen siyan, amfani ko karɓar katin kyauta? Aika mana imel a",
+  "Still stuck with this booking? Email us at": "Har yanzu kana da matsala da wannan booking? Aika mana imel a",
+  "Need help with this trip, cancellation or payment? Email us at": "Kana bukatar taimako game da wannan tafiya, sokewa ko biya? Aika mana imel a",
+  "Need help with your documents or approval? Email us at": "Kana bukatar taimako game da takardunka ko amincewa? Aika mana imel a",
+  "Need help with a service approval? Email us at": "Kana bukatar taimako game da amincewar sabis? Aika mana imel a",
+  "Need help with your approval? Email us at": "Kana bukatar taimako game da amincewarka? Aika mana imel a"
 }

@@ -14,6 +14,7 @@ import { TOPUP_MAX_POLLS, TOPUP_POLL_MS, topupFailureText, topupStage, topupWait
 import type { OnboardingStep, PaymentIntent, RiderWalletSummary } from "@/lib/types";
 
 import { useT } from "@/lib/i18n";
+import { SupportContact, SupportEmailLink } from "@/components/SupportContact";
 import { tr } from "@/lib/translate";
 function depositNote(s: RiderWalletSummary, step?: OnboardingStep) {
   if (step && isStepDone(step)) return null;
@@ -249,7 +250,11 @@ function WalletInner() {
             </div>
           </div>
           {depositNote(s, onboard.data?.steps.find((st) => st.key === "deposit"))}
-          {s.is_frozen && <Notice tone="red" className="mt-3">{tt("Your wallet is on hold. Please contact support.")}</Notice>}
+          {s.is_frozen && (
+            <Notice tone="red" className="mt-3">
+              {tt("Your wallet is on hold. Please contact support.")} <SupportEmailLink subject="My wallet is on hold" />
+            </Notice>
+          )}
 
           <Card className="mt-4 divide-y divide-line p-0">
             <div className="flex min-h-16 w-full items-center gap-3 px-4 py-3">
@@ -272,6 +277,8 @@ function WalletInner() {
           </p>
         </>
       )}
+
+      <SupportContact prompt="Problem with a top-up, payout or cash-out? Email us at" subject="Rider wallet, top-up or payout problem" className="mt-6" />
 
       <div className="mt-6">
         <Segmented label={tt("History")} value={tab} onChange={setTab} options={[{ value: "activity", label: tt("Activity") }, { value: "payouts", label: tt("Payouts") }]} />

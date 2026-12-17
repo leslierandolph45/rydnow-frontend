@@ -10,6 +10,7 @@ import { Badge, Button, Card, Countdown, Notice, ServiceIcon, Skeleton } from "@
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { money, PAYMENT_LABEL, service } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { SupportContact } from "@/components/SupportContact";
 import { ACTION_HREF, ACTION_LABEL, actionForCode } from "@/lib/rider";
 import { isStepDone, serviceTripReason } from "@/lib/rider-onboarding";
 import type { Offer } from "@/lib/types";
@@ -388,6 +389,7 @@ export default function RiderHome() {
             })}
           </ul>
           <Link href="/rider/onboarding?step=service" className="inline-flex text-sm font-bold text-brand-700">{t("Review services")}</Link>
+          {services.some((sv) => !(sv.qualification_status === "approved" || sv.status === "approved")) && <SupportContact prompt="Need help with your approval? Email us at" subject="Rider service approval" align="left" className="mt-1" />}
         </Card>
       )}
       {(s?.readiness.warnings.length ?? 0) > 0 && (

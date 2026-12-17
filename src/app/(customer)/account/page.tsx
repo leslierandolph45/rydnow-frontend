@@ -9,6 +9,7 @@ import { Badge, Card, Row, TopBar } from "@/components/ui";
 import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
 import { initials, money, prettyPhone } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { SupportEmailCard } from "@/components/SupportContact";
 import type { CustomerProfile } from "@/lib/types";
 
 function riderApproved(status: string, verified: boolean) {
@@ -121,6 +122,7 @@ export default function Account() {
           title={<span className="text-red-600">{t("common.signOut")}</span>}
         />
       </div>
+      <SupportEmailCard subject="Customer support" className="mt-4" />
       <SocialLinks className="mt-8" compact />
       <p className="mt-3 text-center text-xs text-muted">{t("Rydnow · Made for Ghana")}</p>
     </div>

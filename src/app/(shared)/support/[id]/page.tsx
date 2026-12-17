@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 
 import { useT } from "@/lib/i18n";
+import { SupportContact } from "@/components/SupportContact";
 export default function Ticket() {
   const { t: tt } = useT();
   const { id } = useParams<{ id: string }>();
@@ -65,6 +66,7 @@ export default function Ticket() {
               </Button>
             </form>
           )}
+          <SupportContact prompt="Need to send documents or follow up by email? Write to" subject={"Support request " + t.reference} className="mt-5" />
         </>
       )}
     </div>

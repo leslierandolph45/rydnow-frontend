@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { relative } from "@/lib/format";
 
 import { useT } from "@/lib/i18n";
+import { SupportEmailCard } from "@/components/SupportContact";
 function SupportInner() {
   const { t: tt } = useT();
   const sp = useSearchParams();
@@ -94,6 +95,7 @@ function SupportInner() {
           </ul>
         )}
       </Section>
+      <SupportEmailCard subject="Help request" className="mt-5" />
       <SocialLinks className="mt-8" compact />
     </div>
   );

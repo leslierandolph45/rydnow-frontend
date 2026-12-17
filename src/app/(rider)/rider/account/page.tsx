@@ -8,6 +8,7 @@ import { Badge, Card, Row, TopBar } from "@/components/ui";
 import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
 import { initials, prettyPhone } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { SupportEmailCard } from "@/components/SupportContact";
 
 export default function RiderAccount() {
   const { me, logout, signIn, switchRole } = useAuth();
@@ -116,6 +117,7 @@ export default function RiderAccount() {
           title={<span className="text-red-600">{t("common.signOut")}</span>}
         />
       </div>
+      <SupportEmailCard subject="Rider support" className="mt-4" />
     </div>
   );
 }

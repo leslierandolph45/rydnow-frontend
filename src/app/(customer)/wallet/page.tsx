@@ -9,6 +9,7 @@ import { api, DEMO_MODE, errorMessage } from "@/lib/api";
 import { appUrl, money, NETWORK_LABEL, normalisePhone } from "@/lib/format";
 
 import { useT } from "@/lib/i18n";
+import { SupportContact } from "@/components/SupportContact";
 const PRESETS = ["20", "50", "100", "200"];
 
 export default function WalletPage() {
@@ -119,6 +120,8 @@ export default function WalletPage() {
       <Section title={t("Activity")} className="mt-6">
         {tx.loading ? <ListSkeleton rows={4} /> : tx.error ? <ErrorState message={t(tx.error)} onRetry={tx.reload} /> : <TxList items={tx.data?.results ?? []} />}
       </Section>
+
+      <SupportContact prompt="Problem with a top-up, card or payment? Email us at" subject="Wallet or payment problem" className="mt-6" />
 
       <Sheet open={topup} onClose={() => setTopup(false)} title={t("Top up wallet")} footer={<Button block size="lg" variant="gold" loading={sending} onClick={() => void doTopup()}>{t("Top up {money}", { money: money(amount) })}</Button>}>
         <div className="space-y-4 pb-2">

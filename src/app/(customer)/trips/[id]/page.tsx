@@ -15,6 +15,7 @@ import { Badge, Button, Card, ErrorState, Input, Notice, Sheet, Skeleton, Stars,
 import { api, DEMO_MODE, errorMessage } from "@/lib/api";
 import { appUrl, dateTime, initials, isActive, money, NETWORK_LABEL, normalisePhone, PAYMENT_LABEL, service, timeOnly } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { SupportContact } from "@/components/SupportContact";
 import type { Booking } from "@/lib/types";
 import { customerDisposal, wasteCategoryLabel, wasteCategoryOf, wasteDescriptionOf } from "@/lib/waste";
 
@@ -472,6 +473,7 @@ export default function TripPage() {
             <button type="button" onClick={() => router.push(`/book?service=${b.service_type}`)} className="font-semibold text-brand-700">{tt("Book again")}</button>
           )}
         </div>
+        <SupportContact prompt="Need help with this trip, cancellation or payment? Email us at" subject={"Trip " + b.reference} className="mt-2" />
         </MapSheet>
       ) : (
         <>
@@ -708,6 +710,7 @@ export default function TripPage() {
             <button type="button" onClick={() => router.push(`/book?service=${b.service_type}`)} className="font-semibold text-brand-700">{tt("Book again")}</button>
           )}
         </div>
+        <SupportContact prompt="Need help with this trip, cancellation or payment? Email us at" subject={"Trip " + b.reference} className="mt-2" />
           </div>
         </>
       )}

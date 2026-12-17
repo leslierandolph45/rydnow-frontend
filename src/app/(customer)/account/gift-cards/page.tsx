@@ -10,6 +10,7 @@ import { appUrl, dateTime, money, NETWORK_LABEL, normalisePhone } from "@/lib/fo
 import type { GiftPurchase } from "@/lib/types";
 
 import { useT } from "@/lib/i18n";
+import { SupportContact } from "@/components/SupportContact";
 import { tr } from "@/lib/translate";
 const LEDGER_LABEL: Record<string, string> = {
   redeem: "Gift card redeemed",
@@ -321,6 +322,8 @@ function GiftCardsInner() {
           <p className="text-sm text-muted">{t("Nothing yet.")}</p>
         )}
       </Section>
+
+      <SupportContact prompt="Problem buying, redeeming or using a gift card? Email us at" subject="Gift card problem" className="mt-6" />
 
       <Sheet open={buy} onClose={() => setBuy(false)} title={t("Buy a gift card")} footer={<Button block size="lg" variant="gold" loading={sending} onClick={() => void doBuy()}>{t("Pay {money}", { money: money(amount || 0) })}</Button>}>
         <div className="space-y-4 pb-2">

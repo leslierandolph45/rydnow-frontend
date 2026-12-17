@@ -1293,5 +1293,20 @@
   "Your rider accepted the extra stops. The fare is now {money}.": "Your rider accepted the extra stops. The fare is now {money}.",
   "Your rider accepted the extra stop. The fare is now {money}.": "Your rider accepted the extra stop. The fare is now {money}.",
   "{n} stop": "{n} stop",
-  "{n} stops": "{n} stops"
+  "{n} stops": "{n} stops",
+  "Trouble signing in or signing up? Email us at": "Trouble signing in or signing up? Email us at",
+  "Didn't get a code or having trouble? Email us at": "Didn't get a code or having trouble? Email us at",
+  "Email support": "Email support",
+  "Registration, trip, payment or account problems:": "Registration, trip, payment or account problems:",
+  "Need to send documents or follow up by email? Write to": "Need to send documents or follow up by email? Write to",
+  "To change your number, contact support at": "To change your number, contact support at",
+  "Problem with a top-up, card or payment? Email us at": "Problem with a top-up, card or payment? Email us at",
+  "Problem with a top-up, payout or cash-out? Email us at": "Problem with a top-up, payout or cash-out? Email us at",
+  "Charged but not updated, or need help? Email us at": "Charged but not updated, or need help? Email us at",
+  "Problem buying, redeeming or using a gift card? Email us at": "Problem buying, redeeming or using a gift card? Email us at",
+  "Still stuck with this booking? Email us at": "Still stuck with this booking? Email us at",
+  "Need help with this trip, cancellation or payment? Email us at": "Need help with this trip, cancellation or payment? Email us at",
+  "Need help with your documents or approval? Email us at": "Need help with your documents or approval? Email us at",
+  "Need help with a service approval? Email us at": "Need help with a service approval? Email us at",
+  "Need help with your approval? Email us at": "Need help with your approval? Email us at"
 }

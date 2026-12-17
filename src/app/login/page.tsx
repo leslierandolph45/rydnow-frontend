@@ -10,6 +10,7 @@ import { Button, Field, Input, Notice, Segmented } from "@/components/ui";
 import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
 import { prettyPhone, normalisePhone } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { SupportContact } from "@/components/SupportContact";
 
 type Mode = "login" | "register";
 type Step = "phone" | "code";
@@ -277,6 +278,7 @@ function LoginInner() {
               {mode === "login" ? t("New to Rydnow? Create an account") : t("I already have an account")}
             </button>
             <p className="text-center text-xs text-muted">{t("By continuing you agree to Rydnow's terms and privacy notice. We'll send one SMS; normal rates may apply.")}</p>
+            <SupportContact prompt="Trouble signing in or signing up? Email us at" subject="Help with sign-in or registration" className="pt-1" />
           </div>
         </form>
       ) : (
@@ -306,6 +308,7 @@ function LoginInner() {
               <button type="button" onClick={() => void sendCode()} className="h-11 font-semibold text-brand-700">{t("Resend code")}</button>
             )}
           </div>
+          <SupportContact prompt="Didn't get a code or having trouble? Email us at" subject={`Help with my verification code (${prettyPhone(e164)})`} className="mt-2" />
           <div className="mt-auto pt-8">
             <Button type="submit" size="lg" block loading={busy} disabled={code.length !== 6}>
               {mode === "register" ? t("login.createAccount") : t("login.verify")}

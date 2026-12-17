@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { prettyPhone } from "@/lib/format";
 import { LANGUAGES, useT } from "@/lib/i18n";
 import type { CustomerProfile } from "@/lib/types";
+import { SupportEmailLink } from "@/components/SupportContact";
 
 export default function Profile() {
   const { t } = useT();
@@ -43,7 +44,7 @@ export default function Profile() {
           <Field label={t("Full name")} htmlFor="n">
             <Input id="n" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
           </Field>
-          <Field label={t("Phone number")} hint={t("To change your number, contact support.")} htmlFor="ph">
+          <Field label={t("Phone number")} hint={<>{t("To change your number, contact support at")} <SupportEmailLink subject="Change my phone number" /></>} htmlFor="ph">
             <Input id="ph" value={prettyPhone(q.data?.phone)} disabled />
           </Field>
           <Field label={t("Email (for receipts)")} htmlFor="e">

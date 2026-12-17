@@ -10,6 +10,7 @@ import { Button, Card, Field, Input, Notice, Segmented, ServiceIcon, Textarea, T
 import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
 import { appUrl, money, NETWORK_LABEL, normalisePhone, service } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { SupportContact } from "@/components/SupportContact";
 import { clearedLocationError, dropoffChoiceError, pickupChoiceError, stopChoiceError } from "@/lib/place";
 import { bookingCreateBody, buildQuoteRequest, isQuoteExpired, multiplierLabel, QUOTE_DEBOUNCE_MS, quoteInputKey, quoteRows, routeSourceLabel, secondsUntilExpiry, toPricingService } from "@/lib/pricing";
 import type { Point, PriceQuote, ServiceKey, StopInput } from "@/lib/types";
@@ -504,7 +505,12 @@ function BookInner() {
           </div>
         </section>
 
-        {err && <Notice tone="red" className="mt-3">{t(err)}</Notice>}
+        {err && (
+          <>
+            <Notice tone="red" className="mt-3">{t(err)}</Notice>
+            <SupportContact prompt="Still stuck with this booking? Email us at" subject="Booking problem" className="mt-2" />
+          </>
+        )}
 
         <div className="pb-safe fixed inset-x-0 bottom-16 z-[950] border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:bottom-0 lg:left-64">
           <div className="mx-auto max-w-lg lg:max-w-3xl">
@@ -748,7 +754,12 @@ function BookInner() {
         </Field>
       </Card>
 
-      {err && <Notice tone="red" className="mt-3">{t(err)}</Notice>}
+      {err && (
+          <>
+            <Notice tone="red" className="mt-3">{t(err)}</Notice>
+            <SupportContact prompt="Still stuck with this booking? Email us at" subject="Booking problem" className="mt-2" />
+          </>
+        )}
 
       <div className="pb-safe fixed inset-x-0 bottom-16 z-[950] border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:bottom-0 lg:left-64">
         <div className="mx-auto max-w-lg space-y-2 lg:max-w-3xl">

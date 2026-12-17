@@ -14,6 +14,7 @@ import { ACTION_HREF } from "@/lib/rider";
 import type { Onboarding, OnboardingDocument, OnboardingService, OnboardingStep } from "@/lib/types";
 
 import { useT } from "@/lib/i18n";
+import { SupportContact } from "@/components/SupportContact";
 import { tr } from "@/lib/translate";
 const TONE: Record<string, "green" | "gold" | "red" | "grey" | "blue"> = {
   approved: "green",
@@ -156,6 +157,7 @@ function Checklist({ ob, verification, rejection, onChanged }: { ob: Onboarding;
       </Section>
 
       {showSubmit && <SubmitReview ob={ob} onChanged={onChanged} />}
+      <SupportContact prompt="Need help with your documents or approval? Email us at" subject="Rider onboarding and documents" className="mt-6" />
     </>
   );
 }
@@ -270,6 +272,7 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
         ))}
       </div>
       <SubmitReview ob={{ ...ob, services }} onChanged={onChanged} />
+      <SupportContact prompt="Need help with your documents or approval? Email us at" subject="Rider onboarding and documents" className="mt-6" />
 
       <input ref={cameraRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void take(f); }} />
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.pdf,.webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void take(f); }} />
@@ -375,6 +378,7 @@ function VerifiedScreen({ ob, verification, rejection, onChanged }: { ob: Onboar
       </Section>
       {vKey === "under_review" && <Notice tone="blue" className="mt-4">{t("Submitted for review. We'll notify you when it's decided.")}</Notice>}
       {showSubmit && <SubmitReview ob={ob} onChanged={onChanged} />}
+      <SupportContact prompt="Need help with your documents or approval? Email us at" subject="Rider onboarding and documents" className="mt-6" />
     </>
   );
 }
@@ -400,6 +404,7 @@ function ServiceScreen({ ob, onChanged }: { ob: Onboarding; onChanged: () => voi
           <ServiceCard key={svc.service} svc={svc} busy={busy} run={run} onChanged={onChanged} />
         ))}
       </div>
+      <SupportContact prompt="Need help with a service approval? Email us at" subject="Rider service approval" className="mt-6" />
     </>
   );
 }

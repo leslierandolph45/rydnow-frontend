@@ -11,6 +11,7 @@ import { money } from "@/lib/format";
 import type { PaymentIntent } from "@/lib/types";
 
 import { useT } from "@/lib/i18n";
+import { SupportContact } from "@/components/SupportContact";
 function CallbackInner() {
   const { t } = useT();
   const sp = useSearchParams();
@@ -61,6 +62,9 @@ function CallbackInner() {
       <h1 className="mt-4 text-2xl font-extrabold text-brand-900">{state === "checking" ? t("Confirming your payment…") : state === "ok" ? t("Payment successful") : state === "pending" ? t("Payment is processing") : t("Payment didn't go through")}</h1>
       <p className="mt-2 text-muted">{state === "ok" ? t("{money} paid. Thank you!", { money: money(intent?.total_charged || intent?.amount) }) : state === "pending" ? t("We'll update your account as soon as the bank confirms.") : state === "failed" ? t(err) || t("No money was taken. Please try again.") : t("This takes a few seconds.")}</p>
       {ref && <p className="mt-1 text-xs text-muted">{t("Ref {ref}", { ref: ref })}</p>}
+      {(state === "failed" || state === "pending") && (
+        <SupportContact prompt="Charged but not updated, or need help? Email us at" subject={ref ? "Payment problem, ref " + ref : "Payment problem"} className="mt-4" />
+      )}
       {state !== "checking" && (
         <Link href={back} className="mt-8 flex h-12 items-center rounded-2xl bg-brand-700 px-6 font-semibold text-white">{t("Continue")}</Link>
       )}
