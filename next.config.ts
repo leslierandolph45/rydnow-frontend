@@ -20,6 +20,13 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    return [
+      // Play Console and older links use /privacy; the policy lives at /privacy-policy.
+      { source: "/privacy", destination: "/privacy-policy", permanent: true },
+      { source: "/privacy/", destination: "/privacy-policy", permanent: true },
+    ];
+  },
   async rewrites() {
     return [
       // Regex form keeps trailing slashes intact; the ":path*/" form broke on Render.
