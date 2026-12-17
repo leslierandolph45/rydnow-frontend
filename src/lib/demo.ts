@@ -704,6 +704,12 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
 
   if (path === "/app/config/") out = CONFIG;
   else if (path === "/auth/otp/request/") out = { detail: "If the number is valid, a code has been sent." };
+  else if (path === "/auth/signup-code/check/") {
+    // Demo: any 3+ character code is accepted except ones starting with "BAD".
+    const code = String(b.code || "").trim().toUpperCase();
+    if (code.length < 3 || code.startsWith("BAD")) fail(400, "We couldn't find that code. Check it or leave it empty.");
+    out = { valid: true, code, kind: "promoter", detail: "Code accepted." };
+  }
   else if (path === "/auth/login/" || path === "/auth/register/") {
     if (String(b.code) !== DEMO_CODE) fail(400, "That code is not right. In demo mode use 123456.");
     if (path === "/auth/register/") {
@@ -726,7 +732,9 @@ export async function demoRequest<R>(method: string, path: string, query: Q, bod
         if (s.accounts.rider && wantsRider) s.riderProfile.full_name = name;
       }
       const open = s.accounts.rider && (asked === "rider" || asked === "both") ? "rider" : "customer";
-      out = authOut(s, open);
+      out = b.promo_code
+        ? { ...authOut(s, open), promo_code_result: { code: String(b.promo_code).toUpperCase(), kind: "promoter", applied: true, message: "Code applied." } }
+        : authOut(s, open);
       setDemoRole(open);
     } else {
       const open = s.accounts ? (s.accounts.customer ? "customer" : "rider") : roleHint === "rider" ? "rider" : "customer";

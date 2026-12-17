@@ -14,7 +14,7 @@ export type Me = {
   customer_profile: { full_name: string; phone: string; email: string } | null;
   rider_profile: { id: string; rider_code: string; full_name: string; phone: string; verification_status: string; is_online: boolean; is_verified: boolean } | null;
 };
-export type AuthResponse = Tokens & { user: Me };
+export type AuthResponse = Tokens & { user: Me; promo_code_result?: { code: string | null; kind: string; applied: boolean; message: string } };
 
 export type AppConfig = {
   currency: string;

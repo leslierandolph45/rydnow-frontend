@@ -61,6 +61,8 @@ function LoginInner() {
   const [step, setStep] = useState<Step>("phone");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
+  const [promo, setPromo] = useState(sp.get("code")?.toUpperCase().slice(0, 50) ?? "");
+  const [promoErr, setPromoErr] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -109,8 +111,20 @@ function LoginInner() {
     setErr(null);
     if (!e164) return reportError("Enter a Ghana number like 024 123 4567.", "phone");
     if (m === "register" && name.trim().length < 2) return reportError("Please enter your full name.", "name");
+    setPromoErr(null);
     setBusy(true);
     try {
+      if (m === "register" && promo.trim()) {
+        try {
+          await api.auth.checkSignupCode(promo.trim(), role);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 400) {
+            setPromoErr(errorMessage(e));
+            return;
+          }
+          // Network or server trouble: let the server check the code again at sign-up.
+        }
+      }
       if (DEMO_MODE) {
         const { setDemoRole } = await import("@/lib/demo");
         setDemoRole(role);
@@ -133,7 +147,7 @@ function LoginInner() {
     setErr(null);
     setBusy(true);
     try {
-      const res = mode === "login" ? await api.auth.login(e164, c) : await api.auth.register({ phone: e164, code: c, full_name: name.trim(), role });
+      const res = mode === "login" ? await api.auth.login(e164, c) : await api.auth.register({ phone: e164, code: c, full_name: name.trim(), role, ...(promo.trim() ? { promo_code: promo.trim() } : {}) });
       if (res.role === "staff" || res.user.is_staff) {
         reportError("This is a staff account. Please use the Rydnow admin dashboard.", "otp");
         return;
@@ -142,6 +156,7 @@ function LoginInner() {
       const stored = res.role === "rider" || res.role === "customer" ? res.role : openRider ? "rider" : "customer";
       signIn(res.access, res.refresh, stored);
       toast("success", mode === "register" ? t("Welcome to Rydnow!") : t("Signed in"));
+      if (mode === "register" && res.promo_code_result?.applied) toast("success", t("login.promoApplied"));
       const dest =
         mode === "register" && openRider && res.user.rider_profile
           ? "/rider/onboarding"
@@ -168,6 +183,11 @@ function LoginInner() {
         setStep("phone");
         if (role === "both") setRole("customer");
         setErr(null);
+      } else if (e instanceof ApiError && mode === "register" && e.body && typeof e.body === "object" && "promo_code" in e.body) {
+        // The code was refused before the SMS code was used, so the same SMS code still works.
+        setStep("phone");
+        setErr(null);
+        setPromoErr(message.replace(/^promo code:\s*/i, ""));
       } else reportError(message, "otp");
       setCode("");
     } finally {
@@ -255,6 +275,24 @@ function LoginInner() {
             {mode === "register" && (
               <Field label={t("login.name")} htmlFor="name">
                 <Input id="name" autoComplete="name" aria-invalid={nameInvalid || undefined} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("e.g. Ama Mensah")} />
+              </Field>
+            )}
+            {mode === "register" && (
+              <Field label={t("login.promoCode")} htmlFor="promo" hint={t("login.promoHint")} error={promoErr}>
+                <Input
+                  id="promo"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  maxLength={50}
+                  value={promo}
+                  onChange={(e) => {
+                    setPromo(e.target.value.toUpperCase().replace(/\s+/g, ""));
+                    setPromoErr(null);
+                  }}
+                  placeholder="e.g. KWAME10"
+                  className="font-semibold tracking-wide"
+                />
               </Field>
             )}
             {err && <Notice tone="red">{t(err)}</Notice>}
