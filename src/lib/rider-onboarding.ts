@@ -1,6 +1,7 @@
 // Pure checklist rules from docs/rider-onboarding-api.md. The app renders the
 // payload from GET /rider/onboarding/; demo mode builds the same shape here.
 import type { Onboarding, OnboardingBlocker, OnboardingDocument, OnboardingService, OnboardingStep, StepStatus } from "./types";
+import { tr } from "./translate.ts";
 
 export const IDENTITY_DOCS = ["ghana_card_front", "ghana_card_back", "selfie"] as const;
 export const BIKE_DOCS = ["licence_front", "licence_back", "insurance", "roadworthy", "bike_registration", "bike_photo"] as const;
@@ -332,16 +333,16 @@ export function serviceCards(input: Pick<OnboardingInput, "documents" | "qualifi
 function defaultServiceReason(service: string, status: string): string {
   const name = SERVICE_NAME[service] ?? service;
   if (status === "suspended") return `${name} is suspended, so you can't receive those trips.`;
-  if (status === "expired") return `Your ${name} approval has expired. Submit it again to receive those trips.`;
-  return `${name} was not approved, so you can't receive those trips.`;
+  if (status === "expired") return tr("Your {name} approval has expired. Submit it again to receive those trips.", { name: tr(name) });
+  return tr("{name} was not approved, so you can't receive those trips.", { name: tr(name) });
 }
 
 export function serviceTripReason(service: OnboardingService): string {
   const name = service.name;
   if (service.qualification_status === "approved") return "";
-  if (service.qualification_status === "pending") return `${name} is waiting for approval, so you won't receive ${name} trips yet.`;
-  if (service.qualification_status === "not_applied" || service.status === "not_started") return `You have not applied for ${name}, so you won't receive those trips.`;
-  return service.reason || `${name} is not approved, so you can't receive those trips.`;
+  if (service.qualification_status === "pending") return tr("{name} is waiting for approval, so you won't receive {name} trips yet.", { name: tr(name) });
+  if (service.qualification_status === "not_applied" || service.status === "not_started") return tr("You have not applied for {name}, so you won't receive those trips.", { name: tr(name) });
+  return service.reason || tr("{name} is not approved, so you can't receive those trips.", { name: tr(name) });
 }
 
 function blankDocument(type: string): OnboardingDocument {

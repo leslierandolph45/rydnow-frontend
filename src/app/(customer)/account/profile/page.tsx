@@ -6,10 +6,11 @@ import { useAction, useAuth, useQuery } from "@/components/providers";
 import { Button, Card, ErrorState, Field, Input, Select, Skeleton, TopBar } from "@/components/ui";
 import { api } from "@/lib/api";
 import { prettyPhone } from "@/lib/format";
-import { LANGUAGES } from "@/lib/i18n";
+import { LANGUAGES, useT } from "@/lib/i18n";
 import type { CustomerProfile } from "@/lib/types";
 
 export default function Profile() {
+  const { t } = useT();
   const { refreshMe } = useAuth();
   const { busy, run } = useAction();
   const q = useQuery(() => api.profile.get() as Promise<CustomerProfile>, []);
@@ -24,7 +25,7 @@ export default function Profile() {
     setLang(q.data.preferred_language || "en");
   }, [q.data]);
   async function save() {
-    const r = await run("save", () => api.profile.update({ full_name: name.trim(), email: email.trim(), preferred_language: lang }), "Profile saved");
+    const r = await run("save", () => api.profile.update({ full_name: name.trim(), email: email.trim(), preferred_language: lang }), t("Profile saved"));
     if (r) {
       q.setData(r as CustomerProfile);
       void refreshMe();
@@ -32,39 +33,38 @@ export default function Profile() {
   }
   return (
     <div>
-      <TopBar title="Profile" back="/account" />
+      <TopBar title={t("Profile")} back="/account" />
       {q.loading ? (
         <Skeleton className="h-72" />
       ) : q.error ? (
-        <ErrorState message={q.error} onRetry={q.reload} />
+        <ErrorState message={t(q.error)} onRetry={q.reload} />
       ) : (
         <Card className="space-y-4">
-          <Field label="Full name" htmlFor="n">
+          <Field label={t("Full name")} htmlFor="n">
             <Input id="n" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
           </Field>
-          <Field label="Phone number" hint="To change your number, contact support." htmlFor="ph">
+          <Field label={t("Phone number")} hint={t("To change your number, contact support.")} htmlFor="ph">
             <Input id="ph" value={prettyPhone(q.data?.phone)} disabled />
           </Field>
-          <Field label="Email (for receipts)" htmlFor="e">
+          <Field label={t("Email (for receipts)")} htmlFor="e">
             <Input id="e" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" />
           </Field>
-          <Field label="Language for SMS and calls" htmlFor="l">
+          <Field label={t("Language for SMS and calls")} hint={t("Used for text messages and calls from Rydnow. It does not change the app language.")} htmlFor="l">
             <Select id="l" value={lang} onChange={(e) => setLang(e.target.value)}>
               {LANGUAGES.map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.label}
+                  {t(l.label)}
                 </option>
               ))}
             </Select>
           </Field>
-          <Button block size="lg" onClick={() => void save()} loading={busy === "save"} disabled={name.trim().length < 2}>
-            Save
-          </Button>
+          <Button block size="lg" onClick={() => void save()} loading={busy === "save"} disabled={name.trim().length < 2}>{t("Save")}</Button>
         </Card>
       )}
       <div className="mt-4">
-        <p className="mb-2 text-sm font-semibold text-muted">App language</p>
+        <p className="mb-2 text-sm font-semibold text-muted">{t("App language")}</p>
         <LanguagePicker />
+        <p className="mt-2 text-xs text-muted">{t("Changes the words on screen on this device only.")}</p>
       </div>
     </div>
   );

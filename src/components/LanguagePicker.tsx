@@ -2,7 +2,7 @@
 
 import { Check, Globe } from "lucide-react";
 import { useState } from "react";
-import { coverage, LANGUAGES, useT } from "@/lib/i18n";
+import { coverage, LANGUAGES, translationStatus, useT } from "@/lib/i18n";
 import { Sheet } from "./ui";
 
 export function LanguagePicker({ compact = false }: { compact?: boolean }) {
@@ -36,7 +36,17 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
                 >
                   <span className="flex-1">
                     <span className="block font-semibold text-ink">{l.native}</span>
-                    {l.code !== "en" && <span className="block text-xs text-muted">{pct < 100 ? `Translation in progress (${pct}%) — the rest shows in English` : "Fully translated"}</span>}
+                    {l.code !== "en" && (
+                      <span className="block text-xs text-muted">
+                        {translationStatus(l.code) === "draft"
+                          ? pct < 100
+                            ? t("Draft translation · {pct}% — the rest shows in English", { pct })
+                            : t("Draft translation · awaiting native-speaker review")
+                          : pct < 100
+                            ? t("{pct}% translated — the rest shows in English", { pct })
+                            : t("Fully translated")}
+                      </span>
+                    )}
                   </span>
                   {lang === l.code && <Check className="h-5 w-5 text-brand-700" />}
                 </button>

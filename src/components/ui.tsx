@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { service, statusLabel, statusTone, type Tone } from "@/lib/format";
 
+import { useT } from "@/lib/i18n";
+import { tr } from "@/lib/translate";
 type BtnVariant = "primary" | "gold" | "secondary" | "ghost" | "danger" | "success";
 const btn: Record<BtnVariant, string> = {
   primary: "bg-brand-700 text-white hover:bg-brand-800 active:bg-brand-900 shadow-[0_10px_24px_-12px_rgba(23,57,168,.9)]",
@@ -72,7 +74,8 @@ export function Badge({ tone = "grey", children, className }: { tone?: Tone; chi
   return <span className={clsx("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset", tones[tone], className)}>{children}</span>;
 }
 export function StatusBadge({ status, started }: { status: string; started?: boolean }) {
-  return <Badge tone={statusTone(status)}>{statusLabel(status, { started })}</Badge>;
+  const { t } = useT();
+  return <Badge tone={statusTone(status)}>{t(statusLabel(status, { started }))}</Badge>;
 }
 export function ServiceIcon({ value, size = 44 }: { value: string; size?: number }) {
   const s = service(value);
@@ -109,8 +112,9 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={clsx("skeleton rounded-2xl", className)} aria-hidden />;
 }
 export function ListSkeleton({ rows = 4 }: { rows?: number }) {
+  const { t } = useT();
   return (
-    <div className="space-y-3" aria-busy="true" aria-label="Loading">
+    <div className="space-y-3" aria-busy="true" aria-label={t("Loading")}>
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="card flex items-center gap-3 p-4">
           <Skeleton className="h-11 w-11" />
@@ -125,10 +129,11 @@ export function ListSkeleton({ rows = 4 }: { rows?: number }) {
 }
 
 export function Empty({ icon, title, body, action }: { icon?: ReactNode; title: string; body?: ReactNode; action?: ReactNode }) {
+  const { t } = useT();
   return (
     <div className="card flex flex-col items-center px-6 py-10 text-center">
       <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-brand-50 text-brand-600">{icon ?? <Inbox className="h-6 w-6" />}</span>
-      <p className="text-base font-bold text-ink">{title}</p>
+      <p className="text-base font-bold text-ink">{t(title)}</p>
       {body && <p className="mt-1 max-w-xs text-sm text-muted">{body}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>
@@ -136,16 +141,16 @@ export function Empty({ icon, title, body, action }: { icon?: ReactNode; title: 
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const { t } = useT();
   const offline = /internet|offline|network/i.test(message);
   return (
     <div role="alert" className="card flex flex-col items-center px-6 py-8 text-center">
       <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">{offline ? <WifiOff className="h-6 w-6" /> : <AlertTriangle className="h-6 w-6" />}</span>
-      <p className="font-bold text-ink">{offline ? "You're offline" : "We couldn't load this"}</p>
-      <p className="mt-1 max-w-xs text-sm text-muted">{message}</p>
+      <p className="font-bold text-ink">{offline ? t("You're offline") : t("We couldn't load this")}</p>
+      <p className="mt-1 max-w-xs text-sm text-muted">{t(message)}</p>
       {onRetry && (
         <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
-          <RefreshCw className="h-4 w-4" /> Try again
-        </Button>
+          <RefreshCw className="h-4 w-4" />{" "}{t("Try again")}</Button>
       )}
     </div>
   );
@@ -161,6 +166,7 @@ export function Notice({ tone = "blue", icon, children, className }: { tone?: To
 }
 
 export function Field({ label, hint, error, children, htmlFor }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor?: string }) {
+  const { t } = useT();
   const rootRef = useRef<HTMLDivElement>(null);
   const errId = useId();
   useEffect(() => {
@@ -178,12 +184,12 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
   return (
     <div ref={rootRef} className="space-y-1.5">
       <label htmlFor={htmlFor} className="block text-sm font-semibold text-ink">
-        {label}
+        {t(label)}
       </label>
       {children}
       {error ? (
         <p id={errId} role="alert" className="calm-in text-xs font-medium text-red-700">
-          {error}
+          {t(error)}
         </p>
       ) : hint ? (
         <p className="text-xs text-muted">{hint}</p>
@@ -207,8 +213,9 @@ export function Select({ className, children, ...rest }: React.SelectHTMLAttribu
 }
 
 export function Segmented<V extends string>({ value, onChange, options, label }: { value: V; onChange: (v: V) => void; options: { value: V; label: ReactNode }[]; label: string }) {
+  const { t } = useT();
   return (
-    <div role="tablist" aria-label={label} className="flex rounded-2xl bg-slate-100 p-1">
+    <div role="tablist" aria-label={t(label)} className="flex rounded-2xl bg-slate-100 p-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -252,6 +259,7 @@ export function Row({ href, onClick, icon, title, subtitle, trailing, className 
 }
 
 export function Sheet({ open, onClose, title, children, footer, label }: { open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode; footer?: ReactNode; label?: string }) {
+  const { t } = useT();
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -273,7 +281,7 @@ export function Sheet({ open, onClose, title, children, footer, label }: { open:
   return (
     <div className="fixed inset-0 z-[1500] flex items-end justify-center sm:items-center" role="presentation">
       <div className="absolute inset-0 bg-brand-900/40 backdrop-blur-[2px]" onClick={onClose} />
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title ? id : undefined} aria-label={title ? undefined : label} className="sheet slide-up relative flex max-h-[92dvh] w-full max-w-lg flex-col outline-none sm:rounded-[28px]">
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title ? id : undefined} aria-label={title ? undefined : t(label ?? "")} className="sheet slide-up relative flex max-h-[92dvh] w-full max-w-lg flex-col outline-none sm:rounded-[28px]">
         <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-slate-200" aria-hidden />
         <div className="flex items-center justify-between gap-3 px-5 pb-1 pt-3">
           {title ? (
@@ -283,7 +291,7 @@ export function Sheet({ open, onClose, title, children, footer, label }: { open:
           ) : (
             <span />
           )}
-          <button aria-label="Close" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full text-muted hover:bg-slate-100">
+          <button aria-label={t("Close")} onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full text-muted hover:bg-slate-100">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -295,16 +303,17 @@ export function Sheet({ open, onClose, title, children, footer, label }: { open:
 }
 
 export function TopBar({ title, back = true, action, sub }: { title: ReactNode; back?: boolean | string; action?: ReactNode; sub?: ReactNode }) {
+  const { t } = useT();
   const router = useRouter();
   return (
     <header className="sticky top-0 z-[900] -mx-4 mb-3 flex min-h-14 items-center gap-2 bg-surface/95 px-2 backdrop-blur lg:-mx-8 lg:px-6">
       {back ? (
         typeof back === "string" ? (
-          <Link href={back} aria-label="Back" className="flex h-11 w-11 items-center justify-center rounded-full text-ink hover:bg-white">
+          <Link href={back} aria-label={t("Back")} className="flex h-11 w-11 items-center justify-center rounded-full text-ink hover:bg-white">
             <ChevronLeft className="h-6 w-6" />
           </Link>
         ) : (
-          <button aria-label="Back" onClick={() => router.back()} className="flex h-11 w-11 items-center justify-center rounded-full text-ink hover:bg-white">
+          <button aria-label={t("Back")} onClick={() => router.back()} className="flex h-11 w-11 items-center justify-center rounded-full text-ink hover:bg-white">
             <ChevronLeft className="h-6 w-6" />
           </button>
         )
@@ -321,15 +330,16 @@ export function TopBar({ title, back = true, action, sub }: { title: ReactNode; 
 }
 
 export function Stars({ value, onChange, size = 36 }: { value: number; onChange?: (v: number) => void; size?: number }) {
+  const { t } = useT();
   return (
-    <div className="flex items-center justify-center gap-1.5" role={onChange ? "radiogroup" : undefined} aria-label="Rating">
+    <div className="flex items-center justify-center gap-1.5" role={onChange ? "radiogroup" : undefined} aria-label={t("Rating")}>
       {[1, 2, 3, 4, 5].map((n) => (
         <button
           key={n}
           type="button"
           role={onChange ? "radio" : undefined}
           aria-checked={onChange ? value === n : undefined}
-          aria-label={`${n} star${n > 1 ? "s" : ""}`}
+          aria-label={n > 1 ? tr("{n} stars", { n }) : tr("{n} star", { n })}
           disabled={!onChange}
           onClick={() => onChange?.(n)}
           className="transition active:scale-90 disabled:cursor-default"
@@ -344,12 +354,13 @@ export function Stars({ value, onChange, size = 36 }: { value: number; onChange?
 }
 
 export function Countdown({ seconds, total, size = 64 }: { seconds: number; total: number; size?: number }) {
+  const { t } = useT();
   const r = size / 2 - 5;
   const c = 2 * Math.PI * r;
   const frac = Math.max(0, Math.min(1, seconds / total));
   const color = seconds <= 10 ? "#dc2626" : "#F5B000";
   return (
-    <div className="relative" style={{ width: size, height: size }} role="timer" aria-label={`${seconds} seconds left`}>
+    <div className="relative" style={{ width: size, height: size }} role="timer" aria-label={t("{seconds} seconds left", { seconds: seconds })}>
       <svg width={size} height={size} className="-rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} stroke="#e3e8f3" strokeWidth="6" fill="none" />
         <circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth="6" fill="none" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} style={{ transition: "stroke-dashoffset 1s linear" }} />

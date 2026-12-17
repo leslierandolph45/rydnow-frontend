@@ -29,6 +29,7 @@ const RIDER: Item[] = [
 ];
 
 function ModeSwitch({ className }: { className?: string }) {
+  const { t } = useT();
   const { me, role, switchRole } = useAuth();
   if (!me?.customer_profile || !me.rider_profile) return null;
   const approved = me.rider_profile.is_verified || me.rider_profile.verification_status === "approved" || me.rider_profile.verification_status === "verified";
@@ -37,13 +38,9 @@ function ModeSwitch({ className }: { className?: string }) {
     switchRole(next, next === "rider" && !approved ? "/rider/onboarding" : undefined);
   };
   return (
-    <div role="group" aria-label="Account mode" className={clsx("grid grid-cols-2 rounded-full bg-slate-100 p-0.5 text-xs font-semibold", className)}>
-      <button type="button" aria-pressed={role === "customer"} onClick={() => pick("customer")} className={clsx("h-8 rounded-full px-3", role === "customer" ? "bg-white text-brand-800 shadow-sm" : "text-muted")}>
-        Customer
-      </button>
-      <button type="button" aria-pressed={role === "rider"} onClick={() => pick("rider")} className={clsx("h-8 rounded-full px-3", role === "rider" ? "bg-white text-brand-800 shadow-sm" : "text-muted")}>
-        Rider
-      </button>
+    <div role="group" aria-label={t("Account mode")} className={clsx("grid grid-cols-2 rounded-full bg-slate-100 p-0.5 text-xs font-semibold", className)}>
+      <button type="button" aria-pressed={role === "customer"} onClick={() => pick("customer")} className={clsx("h-8 rounded-full px-3", role === "customer" ? "bg-white text-brand-800 shadow-sm" : "text-muted")}>{t("Customer")}</button>
+      <button type="button" aria-pressed={role === "rider"} onClick={() => pick("rider")} className={clsx("h-8 rounded-full px-3", role === "rider" ? "bg-white text-brand-800 shadow-sm" : "text-muted")}>{t("Rider")}</button>
     </div>
   );
 }
@@ -101,9 +98,9 @@ export function AppShell({ need, children }: { need: Role | "any"; children: Rea
         <Link href={role === "rider" ? "/rider" : "/home"} className="px-2">
           <Logo />
         </Link>
-        <p className="mt-1 px-2 text-xs font-semibold uppercase tracking-wider text-muted">{role === "rider" ? "Rider" : "Customer"}</p>
+        <p className="mt-1 px-2 text-xs font-semibold uppercase tracking-wider text-muted">{role === "rider" ? t("Rider") : t("Customer")}</p>
         <ModeSwitch className="mx-2 mt-3" />
-        <nav aria-label="Main" className="mt-8 flex flex-col gap-1">
+        <nav aria-label={t("Main")} className="mt-8 flex flex-col gap-1">
           {items.map((it) => (
             <Link key={it.href} href={it.href} aria-current={active(it) ? "page" : undefined} className={clsx("flex h-12 items-center gap-3 rounded-2xl px-3 font-semibold transition", active(it) ? "bg-brand-700 text-white" : "text-ink hover:bg-brand-50")}>
               <it.icon className="h-5 w-5" />
@@ -112,8 +109,7 @@ export function AppShell({ need, children }: { need: Role | "any"; children: Rea
             </Link>
           ))}
           <Link href="/support" className="mt-4 flex h-12 items-center gap-3 rounded-2xl px-3 font-semibold text-muted hover:bg-brand-50">
-            <LifeBuoy className="h-5 w-5" /> Help
-          </Link>
+            <LifeBuoy className="h-5 w-5" />{" "}{t("Help")}</Link>
         </nav>
       </aside>
       <main id="main" className={clsx("mx-auto w-full max-w-lg px-4 pb-28 lg:max-w-3xl lg:px-8 lg:pb-10 lg:pt-6", pathname === "/home" ? "relative isolate overflow-x-clip pt-0" : "pt-1")}>
@@ -121,7 +117,7 @@ export function AppShell({ need, children }: { need: Role | "any"; children: Rea
         {children}
       </main>
       {/* mobile bottom nav */}
-      <nav aria-label="Main" className="pb-safe fixed inset-x-0 bottom-0 z-[1000] border-t border-line bg-white/95 backdrop-blur lg:hidden">
+      <nav aria-label={t("Main")} className="pb-safe fixed inset-x-0 bottom-0 z-[1000] border-t border-line bg-white/95 backdrop-blur lg:hidden">
         <ul className="mx-auto flex max-w-lg">
           {items.map((it) => {
             const on = active(it);
@@ -133,7 +129,7 @@ export function AppShell({ need, children }: { need: Role | "any"; children: Rea
                   </span>
                   {t(it.label)}
                   {it.href === "/inbox" && unread > 0 && (
-                    <span className="absolute right-[calc(50%-22px)] top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-gold-400 px-1 text-[10px] font-bold text-brand-900" aria-label={`${unread} unread`}>
+                    <span className="absolute right-[calc(50%-22px)] top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-gold-400 px-1 text-[10px] font-bold text-brand-900" aria-label={t("{n} unread", { n: unread })}>
                       {unread}
                     </span>
                   )}

@@ -15,6 +15,7 @@ import { bookingCreateBody, buildQuoteRequest, isQuoteExpired, multiplierLabel, 
 import type { Point, PriceQuote, ServiceKey, StopInput } from "@/lib/types";
 import { FALLBACK_BIN_SIZES, MAX_BIN_COUNT, MIN_BIN_COUNT, binCapacityLabel, binSummary, clampBinCount, defaultBinSize, parseBinSizes } from "@/lib/bins";
 import { WASTE_CATEGORY_CHIPS, wasteCategoryLabel, wasteDescriptionError, type WasteCategory } from "@/lib/waste";
+import { tr } from "@/lib/translate";
 
 type StopRow = { key: number; point: Point | null; contact_name: string; contact_phone: string; note: string };
 const NO_STOPS: StopRow[] = [];
@@ -192,7 +193,7 @@ function BookInner() {
         setQuote(next);
         setQuoteErr(null);
         setNeedsConfirm(reason === "expired");
-        if (reason === "expired") toast("info", "That price expired. Here's the new one — please confirm it.");
+        if (reason === "expired") toast("info", t("That price expired. Here's the new one — please confirm it."));
         return next;
       } catch (e) {
         if (n !== quoteReq.current) return null;
@@ -254,18 +255,18 @@ function BookInner() {
     }
     if (svc === "parcel") {
       const noContact = activeStops.findIndex((x) => !x.contact_name.trim() || !normalisePhone(x.contact_phone));
-      if (noContact >= 0) return `Add who receives the parcel at stop ${noContact + 1} (name and Ghana phone number).`;
+      if (noContact >= 0) return t("Add who receives the parcel at stop {v} (name and Ghana phone number).", { v: noContact + 1 });
     }
-    if (svc === "okada" && forOther && (!otherName.trim() || !normalisePhone(otherPhone))) return "Add the rider's passenger name and a Ghana phone number.";
-    if (svc === "parcel" && !(Number(weight) > 0)) return "Enter the parcel weight in kilograms.";
-    if (svc === "parcel" && (!recName.trim() || !normalisePhone(recPhone))) return "Add who receives the parcel and their phone number.";
+    if (svc === "okada" && forOther && (!otherName.trim() || !normalisePhone(otherPhone))) return t("Add the rider's passenger name and a Ghana phone number.");
+    if (svc === "parcel" && !(Number(weight) > 0)) return t("Enter the parcel weight in kilograms.");
+    if (svc === "parcel" && (!recName.trim() || !normalisePhone(recPhone))) return t("Add who receives the parcel and their phone number.");
     if (svc === "waste-bin") {
       const wasteErr = wasteDescriptionError(wasteDescription);
       if (wasteErr) return wasteErr;
     }
     if (when === "later") {
-      if (!at) return "Pick a date and time.";
-      if (new Date(at).getTime() < Date.now() + 10 * 60000) return "Schedule at least 10 minutes from now.";
+      if (!at) return t("Pick a date and time.");
+      if (new Date(at).getTime() < Date.now() + 10 * 60000) return t("Schedule at least 10 minutes from now.");
     }
     return null;
   }
@@ -277,7 +278,7 @@ function BookInner() {
       return;
     }
     if (!quote || quoteErr || isQuoteExpired(quote)) {
-      setErr("We're still getting the price. Please try again.");
+      setErr(t("We're still getting the price. Please try again."));
       void refreshQuote("retry");
       return;
     }
@@ -298,8 +299,8 @@ function BookInner() {
       await refreshQuote("expired");
       return;
     }
-    if (pay === "momo" && !normalisePhone(momoPhone)) return setErr("Enter the Mobile Money number to charge.");
-    if (pay === "wallet" && walletBalance < dueAfterGift) return setErr("Your wallet doesn't have enough. Top up or choose another way to pay.");
+    if (pay === "momo" && !normalisePhone(momoPhone)) return setErr(t("Enter the Mobile Money number to charge."));
+    if (pay === "wallet" && walletBalance < dueAfterGift) return setErr(t("Your wallet doesn't have enough. Top up or choose another way to pay."));
     setErr(null);
     setBooking(true);
     try {
@@ -331,9 +332,9 @@ function BookInner() {
             window.location.assign(url);
             return;
           }
-          toast("info", intent.display_text || intent.next_action?.display_text || (pay === "momo" ? "Approve the payment prompt on your phone." : "Payment started."));
+          toast("info", intent.display_text || intent.next_action?.display_text || (pay === "momo" ? t("Approve the payment prompt on your phone.") : t("Payment started.")));
         } catch (e) {
-          toast("error", `Booking made, but payment didn't start: ${errorMessage(e)} You can pay from the trip screen.`);
+          toast("error", t("Booking made, but payment didn't start: {errorMessage} You can pay from the trip screen.", { errorMessage: errorMessage(e) }));
         }
       }
       router.replace(`/trips/${b.id}`);
@@ -358,24 +359,24 @@ function BookInner() {
   if (step === "confirm" && quote) {
     return (
       <div className="pb-40">
-        <TopBar title="Confirm your booking" back={false} action={<Button variant="ghost" size="sm" onClick={() => setStep("plan")}>Edit</Button>} />
+        <TopBar title={t("Confirm your booking")} back={false} action={<Button variant="ghost" size="sm" onClick={() => setStep("plan")}>{t("Edit")}</Button>} />
         <Card className="overflow-hidden p-0">
           <Map height={240} pickup={pickup} dropoff={svc === "waste-bin" ? null : dropoff} stops={routeStops} />
           <div className="space-y-1 p-4">
             <div className="flex items-start gap-3">
               <ServiceIcon value={svc} size={44} />
               <div className="min-w-0 flex-1">
-                <p className="font-bold">{meta.label}</p>
+                <p className="font-bold">{t(meta.label)}</p>
                 <p className="truncate text-sm text-muted">{pickup?.address}{svc !== "waste-bin" && dropoff ? ` → ${dropoff.address}` : ""}</p>
                 {svc === "waste-bin" && wasteDescription.trim() && (
                   <p className="mt-1 text-sm">
-                    <span className="font-semibold">Waste: </span>
-                    {wasteDescription.trim()}
-                    {wasteCategory ? <span className="text-muted"> · {wasteCategoryLabel(wasteCategory)}</span> : null}
+                    <span className="font-semibold">{t("Waste:")}{" "}</span>
+                    {t(wasteDescription.trim())}
+                    {wasteCategory ? <span className="text-muted"> · {t(wasteCategoryLabel(wasteCategory))}</span> : null}
                   </p>
                 )}
                 {routeStops.length > 0 && (
-                  <ol className="mt-1 space-y-0.5 text-sm" aria-label="Stops">
+                  <ol className="mt-1 space-y-0.5 text-sm" aria-label={t("Stops")}>
                     {routeStops.map((st, i) => (
                       <li key={i} className="flex items-center gap-2">
                         <span className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-brand-900 text-[10px] font-extrabold text-brand-900">{i + 1}</span>
@@ -386,14 +387,12 @@ function BookInner() {
                 )}
                 <p className="mt-1 flex flex-wrap gap-3 text-xs text-muted">
                   <span className="flex items-center gap-1">
-                    <Route className="h-3.5 w-3.5" /> {quote.breakdown.distance_km} km
-                  </span>
+                    <Route className="h-3.5 w-3.5" />{" "}{t("{distance_km} km", { distance_km: quote.breakdown.distance_km })}</span>
                   <span className="flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5" /> about {quote.breakdown.duration_min} min
-                  </span>
+                    <Clock className="h-3.5 w-3.5" />{" "}{t("about {duration_min} min", { duration_min: quote.breakdown.duration_min })}</span>
                   {when === "later" && at && (
                     <span className="flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5" /> {new Date(at).toLocaleString("en-GB", { timeZone: "Africa/Accra", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                      <Calendar className="h-3.5 w-3.5" /> {t(new Date(at).toLocaleString("en-GB", { timeZone: "Africa/Accra", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}
                     </span>
                   )}
                 </p>
@@ -403,9 +402,9 @@ function BookInner() {
         </Card>
 
         <div className="mt-3">
-          <PriceDetails quote={quote} busy={quoteBusy} error={quoteErr} binsLabel={isWaste ? binSummary(quote?.bin_count ?? binCount, quote?.bin_size || chosenBin, binSizes) : ""} onRetry={() => void refreshQuote("retry")} held={left > 0 ? `Price held for ${fmtLeft(left)}` : "Price expired — confirming fetches a new one"} heldUrgent={left < 60} />
+          <PriceDetails quote={quote} busy={quoteBusy} error={t(quoteErr ?? "")} binsLabel={isWaste ? binSummary(quote?.bin_count ?? binCount, quote?.bin_size || chosenBin, binSizes) : ""} onRetry={() => void refreshQuote("retry")} held={left > 0 ? t("Price held for {fmtLeft}", { fmtLeft: fmtLeft(left) }) : t("Price expired — confirming fetches a new one")} heldUrgent={left < 60} />
         </div>
-        {needsConfirm && <Notice tone="gold" className="mt-3">Please confirm the new price before we book.</Notice>}
+        {needsConfirm && <Notice tone="gold" className="mt-3">{t("Please confirm the new price before we book.")}</Notice>}
 
         <PromoBox
           className="mt-3"
@@ -430,19 +429,19 @@ function BookInner() {
           <label className={`mt-4 flex cursor-pointer items-center gap-3 rounded-2xl bg-white p-4 ring-1 ${useGift ? "ring-2 ring-brand-600" : "ring-line"}`}>
             <Gift className="h-6 w-6 text-gold-600" />
             <span className="flex-1">
-              <span className="block font-semibold">Use gift balance</span>
+              <span className="block font-semibold">{t("Use gift balance")}</span>
               <span className="block text-xs text-muted">
-                {giftApplicable > 0 ? `${money(gift.data?.gift_balance)} available · pays ${money(Math.min(giftApplicable, quotedTotal))} of this trip` : `${money(gift.data?.gift_balance)} available · not usable on this trip (minimum fare or expiry)`}
+                {giftApplicable > 0 ? t("{money} available · pays {money2} of this trip", { money: money(gift.data?.gift_balance), money2: money(Math.min(giftApplicable, quotedTotal)) }) : t("{money} available · not usable on this trip (minimum fare or expiry)", { money: money(gift.data?.gift_balance) })}
               </span>
             </span>
-            <input type="checkbox" className="h-5 w-5 accent-brand-700" checked={useGift} disabled={giftApplicable <= 0} onChange={(e) => setUseGift(e.target.checked)} aria-label="Use gift balance" />
+            <input type="checkbox" className="h-5 w-5 accent-brand-700" checked={useGift} disabled={giftApplicable <= 0} onChange={(e) => setUseGift(e.target.checked)} aria-label={t("Use gift balance")} />
           </label>
         )}
         {giftUsed > 0 && (
           <div className="mt-2 space-y-1 rounded-2xl bg-brand-50 px-4 py-3 text-sm">
-            <div className="flex justify-between"><span className="text-muted">Fare</span><span className="font-semibold">{money(quotedTotal)}</span></div>
-            <div className="flex justify-between"><span className="text-muted">Gift balance</span><span className="font-semibold text-emerald-700">− {money(giftUsed)}</span></div>
-            <div className="flex justify-between border-t border-line pt-1"><span className="font-bold">To pay {pay === "cash" ? "in cash" : ""}</span><span className="font-extrabold">{money(dueAfterGift)}</span></div>
+            <div className="flex justify-between"><span className="text-muted">{t("Fare")}</span><span className="font-semibold">{money(quotedTotal)}</span></div>
+            <div className="flex justify-between"><span className="text-muted">{t("Gift balance")}</span><span className="font-semibold text-emerald-700">− {money(giftUsed)}</span></div>
+            <div className="flex justify-between border-t border-line pt-1"><span className="font-bold">{t("To pay")}{" "}{pay === "cash" ? t("in cash") : ""}</span><span className="font-extrabold">{money(dueAfterGift)}</span></div>
           </div>
         )}
 
@@ -451,10 +450,10 @@ function BookInner() {
           <div className="space-y-2" role="radiogroup">
             {(
               [
-                { key: "cash", icon: Banknote, title: "Cash", sub: "Pay the rider at the end" },
-                { key: "momo", icon: Smartphone, title: "Mobile Money", sub: "MTN, Telecel or AirtelTigo" },
-                { key: "card", icon: CreditCard, title: "Visa or Mastercard", sub: "Pay securely with Paystack" },
-                { key: "wallet", icon: WalletIcon, title: "Rydnow wallet", sub: wallet.data ? `Balance ${money(walletBalance)}` : "Loading balance…" },
+                { key: "cash", icon: Banknote, title: t("Cash"), sub: t("Pay the rider at the end") },
+                { key: "momo", icon: Smartphone, title: t("Mobile Money"), sub: t("MTN, Telecel or AirtelTigo") },
+                { key: "card", icon: CreditCard, title: t("Visa or Mastercard"), sub: t("Pay securely with Paystack") },
+                { key: "wallet", icon: WalletIcon, title: t("Rydnow wallet"), sub: wallet.data ? t("Balance {money}", { money: money(walletBalance) }) : t("Loading balance…") },
               ] as const
             )
               .filter((m) => !config || config.payment_methods.includes(m.key))
@@ -468,21 +467,21 @@ function BookInner() {
                         <m.icon className="h-5 w-5" />
                       </span>
                       <span className="flex-1">
-                        <span className="block font-semibold">{m.title}</span>
-                        <span className={`block text-xs ${short ? "text-red-600" : "text-muted"}`}>{short ? `Not enough — balance ${money(walletBalance)}` : m.sub}</span>
+                        <span className="block font-semibold">{t(m.title)}</span>
+                        <span className={`block text-xs ${short ? "text-red-600" : "text-muted"}`}>{short ? t("Not enough — balance {money}", { money: money(walletBalance) }) : t(m.sub)}</span>
                       </span>
                       <span className={`h-5 w-5 rounded-full border-2 ${on ? "border-[6px] border-brand-700" : "border-slate-300"}`} />
                     </button>
                     {on && m.key === "momo" && (
                       <div className="space-y-3 px-4 pb-4">
                         <div className="grid grid-cols-3 gap-2">
-                          {(config?.momo_networks ?? [{ key: "mtn", label: "MTN" }, { key: "telecel", label: "Telecel" }, { key: "airteltigo", label: "AirtelTigo" }]).map((n) => (
+                          {(config?.momo_networks ?? [{ key: "mtn", label: "MTN" }, { key: "telecel", label: t("Telecel") }, { key: "airteltigo", label: "AirtelTigo" }]).map((n) => (
                             <button key={n.key} type="button" onClick={() => setNetwork(n.key)} aria-pressed={network === n.key} className={`h-11 rounded-xl text-sm font-semibold ring-1 ${network === n.key ? "bg-gold-400 text-brand-900 ring-gold-500" : "bg-surface ring-line"}`}>
-                              {NETWORK_LABEL[n.key]?.split(" ")[0] ?? n.label}
+                              {t(NETWORK_LABEL[n.key]?.split(" ")[0]) ?? t(n.label)}
                             </button>
                           ))}
                         </div>
-                        <Input type="tel" inputMode="tel" placeholder="MoMo number, e.g. 024 123 4567" value={momoPhone} onChange={(e) => setMomoPhone(e.target.value)} aria-label="Mobile Money number" />
+                        <Input type="tel" inputMode="tel" placeholder={t("MoMo number, e.g. 024 123 4567")} value={momoPhone} onChange={(e) => setMomoPhone(e.target.value)} aria-label={t("Mobile Money number")} />
                       </div>
                     )}
                     {on && m.key === "card" && (
@@ -496,8 +495,7 @@ function BookInner() {
                           </button>
                         ))}
                         <button type="button" onClick={() => setCardId("new")} aria-pressed={cardId === "new"} className={`flex h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold ring-1 ${cardId === "new" ? "bg-brand-50 ring-brand-300" : "ring-line"}`}>
-                          <Plus className="h-4 w-4" /> Pay with a new card (secure Paystack page)
-                        </button>
+                          <Plus className="h-4 w-4" />{" "}{t("Pay with a new card (secure Paystack page)")}</button>
                       </div>
                     )}
                   </div>
@@ -506,12 +504,12 @@ function BookInner() {
           </div>
         </section>
 
-        {err && <Notice tone="red" className="mt-3">{err}</Notice>}
+        {err && <Notice tone="red" className="mt-3">{t(err)}</Notice>}
 
         <div className="pb-safe fixed inset-x-0 bottom-16 z-[950] border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:bottom-0 lg:left-64">
           <div className="mx-auto max-w-lg lg:max-w-3xl">
             <Button variant="gold" size="lg" block onClick={() => void confirm()} loading={booking} data-testid="confirm-booking">
-              {needsConfirm ? "Confirm new price" : t("book.confirm")} · {money(quote.total)}
+              {needsConfirm ? t("Confirm new price") : t("book.confirm")} · {money(quote.total)}
             </Button>
           </div>
         </div>
@@ -521,24 +519,24 @@ function BookInner() {
 
   return (
     <div className="pb-40">
-      <TopBar title={svc === "waste-bin" ? "Book a waste pickup" : svc === "parcel" ? "Send a parcel" : "Book an okada"} back="/home" />
+      <TopBar title={svc === "waste-bin" ? t("Book a waste pickup") : svc === "parcel" ? t("Send a parcel") : t("Book an okada")} back="/home" />
       <Segmented
-        label="Service"
+        label={t("Service")}
         value={svc}
         onChange={(v) => (setSvc(v), setErr(null))}
-        options={(config?.services ?? []).filter((s) => s.bookable).map((s) => ({ value: s.key, label: service(s.key).short }))}
+        options={(config?.services ?? []).filter((s) => s.bookable).map((s) => ({ value: s.key, label: tr(service(s.key).short) }))}
       />
-      {svcCfg && !svcCfg.bookable && <Notice tone="gold" className="mt-3">{meta.label} is paused right now. Please try again later.</Notice>}
+      {svcCfg && !svcCfg.bookable && <Notice tone="gold" className="mt-3">{t("{label} is paused right now. Please try again later.", { label: t(meta.label) })}</Notice>}
 
       <div className="mt-4 overflow-hidden rounded-3xl ring-1 ring-line">
         <Map height={230} pickup={pickup} dropoff={svc === "waste-bin" ? null : dropoff} me={pos} stops={routeStops} />
       </div>
 
       <div className="mt-3 space-y-2">
-        <PlaceField kind="pickup" label={svc === "waste-bin" ? "Collect from" : t("book.pickup")} value={pickup} onPick={(p) => { setPickup(p); setErr((e) => clearedLocationError(e, { kind: "pickup", point: p })); }} placeholder={t("home.whereFrom")} />
+        <PlaceField kind="pickup" label={svc === "waste-bin" ? t("Collect from") : t("book.pickup")} value={pickup} onPick={(p) => { setPickup(p); setErr((e) => clearedLocationError(e, { kind: "pickup", point: p })); }} placeholder={t("home.whereFrom")} />
         {svc === "waste-bin" && (
           <div className="rounded-2xl bg-white p-4 ring-1 ring-line" data-testid="waste-description">
-            <Field label="Waste description" htmlFor="waste-description" error={err && wasteDescriptionError(wasteDescription) === err ? err : null} hint={`${wasteDescription.trim().length}/500`}>
+            <Field label={t("Waste description")} htmlFor="waste-description" error={err && wasteDescriptionError(wasteDescription) === err ? t(err) : null} hint={`${wasteDescription.trim().length}/500`}>
               <Textarea
                 id="waste-description"
                 rows={3}
@@ -548,10 +546,10 @@ function BookInner() {
                   setWasteDescription(e.target.value);
                   setErr((current) => (current && wasteDescriptionError(e.target.value) == null && wasteDescriptionError(wasteDescription) === current ? null : current));
                 }}
-                placeholder="e.g. Plastic bottles, Household waste, Construction debris..."
+                placeholder={t("e.g. Plastic bottles, Household waste, Construction debris...")}
               />
             </Field>
-            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Waste type">
+            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={t("Waste type")}>
               {WASTE_CATEGORY_CHIPS.map((chip) => {
                 const on = wasteCategory === chip.value;
                 return (
@@ -563,14 +561,14 @@ function BookInner() {
                     onClick={() => setWasteCategory(on ? "" : chip.value)}
                     className={`h-10 rounded-full px-3 text-sm font-semibold ring-1 ${on ? "bg-emerald-600 text-white ring-emerald-600" : "bg-white text-brand-800 ring-line"}`}
                   >
-                    {chip.label}
+                    {t(chip.label)}
                   </button>
                 );
               })}
             </div>
             <div className="mt-4" data-testid="bin-size-picker">
-              <p className="mb-2 text-sm font-semibold text-brand-900">Bin size</p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Bin size">
+              <p className="mb-2 text-sm font-semibold text-brand-900">{t("Bin size")}</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("Bin size")}>
                 {binSizes.map((size) => {
                   const on = size.key === chosenBin;
                   const litres = binCapacityLabel(size);
@@ -584,28 +582,27 @@ function BookInner() {
                       onClick={() => { setBinSize(size.key); setQuoteErr(null); }}
                       className={`rounded-2xl p-3 text-left ring-1 ${on ? "bg-emerald-50 ring-2 ring-emerald-600" : "bg-white ring-line"}`}
                     >
-                      <span className="block text-sm font-bold text-brand-900">{size.name}</span>
+                      <span className="block text-sm font-bold text-brand-900">{t(size.name)}</span>
                       {litres && <span className="block text-xs text-muted">{litres}</span>}
-                      {size.price_ghs && <span className="mt-1 block text-xs font-semibold text-brand-800">{money(size.price_ghs)} per bin</span>}
+                      {size.price_ghs && <span className="mt-1 block text-xs font-semibold text-brand-800">{t("{money} per bin", { money: money(size.price_ghs) })}</span>}
                     </button>
                   );
                 })}
               </div>
               <div className="mt-3 flex items-center justify-between">
-                <span className="text-sm font-semibold text-brand-900" id="bin-count-label">Number of bins</span>
+                <span className="text-sm font-semibold text-brand-900" id="bin-count-label">{t("Number of bins")}</span>
                 <div className="flex items-center gap-3" role="group" aria-labelledby="bin-count-label">
-                  <button type="button" aria-label="Fewer bins" disabled={binCount <= MIN_BIN_COUNT} onClick={() => setBinCount((n) => clampBinCount(n - 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-brand-800 disabled:opacity-40" data-testid="bin-count-minus">
+                  <button type="button" aria-label={t("Fewer bins")} disabled={binCount <= MIN_BIN_COUNT} onClick={() => setBinCount((n) => clampBinCount(n - 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-brand-800 disabled:opacity-40" data-testid="bin-count-minus">
                     <Minus className="h-5 w-5" />
                   </button>
                   <span className="w-6 text-center text-lg font-extrabold text-brand-900" aria-live="polite" data-testid="bin-count">{binCount}</span>
-                  <button type="button" aria-label="More bins" disabled={binCount >= MAX_BIN_COUNT} onClick={() => setBinCount((n) => clampBinCount(n + 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-brand-800 disabled:opacity-40" data-testid="bin-count-plus">
+                  <button type="button" aria-label={t("More bins")} disabled={binCount >= MAX_BIN_COUNT} onClick={() => setBinCount((n) => clampBinCount(n + 1))} className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-brand-800 disabled:opacity-40" data-testid="bin-count-plus">
                     <Plus className="h-5 w-5" />
                   </button>
                 </div>
               </div>
             </div>
-            <a href="/account/recurring" className="mt-3 flex items-center text-sm font-semibold text-brand-700">
-              Want a weekly pickup? Set up a repeat booking <ChevronRight className="h-4 w-4" />
+            <a href="/account/recurring" className="mt-3 flex items-center text-sm font-semibold text-brand-700">{t("Want a weekly pickup? Set up a repeat booking")}{" "}<ChevronRight className="h-4 w-4" />
             </a>
           </div>
         )}
@@ -613,30 +610,30 @@ function BookInner() {
           <div key={st.key} className="rounded-2xl bg-surface p-2 ring-1 ring-line" data-testid={`stop-row-${i + 1}`}>
             <div className="flex items-center gap-1.5">
               <div className="min-w-0 flex-1">
-                <PlaceField kind="stop" label={`Stop ${i + 1}`} value={st.point} onPick={(p) => { updateStop(st.key, { point: p }); setErr((e) => clearedLocationError(e, { kind: "stop", point: p, stopIndex: i })); }} tone="stop" placeholder="Where should the rider stop?" />
+                <PlaceField kind="stop" label={t("Stop {v}", { v: i + 1 })} value={st.point} onPick={(p) => { updateStop(st.key, { point: p }); setErr((e) => clearedLocationError(e, { kind: "stop", point: p, stopIndex: i })); }} tone="stop" placeholder={t("Where should the rider stop?")} />
               </div>
               <div className="flex flex-col">
-                <button type="button" aria-label={`Move stop ${i + 1} up`} disabled={i === 0} onClick={() => moveStop(i, -1)} className="flex h-9 w-10 items-center justify-center rounded-lg text-brand-800 hover:bg-white disabled:opacity-30">
+                <button type="button" aria-label={t("Move stop {v} up", { v: i + 1 })} disabled={i === 0} onClick={() => moveStop(i, -1)} className="flex h-9 w-10 items-center justify-center rounded-lg text-brand-800 hover:bg-white disabled:opacity-30">
                   <ArrowUp className="h-4 w-4" />
                 </button>
-                <button type="button" aria-label={`Move stop ${i + 1} down`} disabled={i === activeStops.length - 1} onClick={() => moveStop(i, 1)} className="flex h-9 w-10 items-center justify-center rounded-lg text-brand-800 hover:bg-white disabled:opacity-30">
+                <button type="button" aria-label={t("Move stop {v} down", { v: i + 1 })} disabled={i === activeStops.length - 1} onClick={() => moveStop(i, 1)} className="flex h-9 w-10 items-center justify-center rounded-lg text-brand-800 hover:bg-white disabled:opacity-30">
                   <ArrowDown className="h-4 w-4" />
                 </button>
               </div>
-              <button type="button" aria-label={`Remove stop ${i + 1}`} onClick={() => removeStop(st.key)} className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-white hover:text-red-600">
+              <button type="button" aria-label={t("Remove stop {v}", { v: i + 1 })} onClick={() => removeStop(st.key)} className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-white hover:text-red-600">
                 <X className="h-5 w-5" />
               </button>
             </div>
             {svc !== "parcel" && (
               <div className="mt-2 px-1 pb-1">
-                <Input aria-label={`Stop ${i + 1} note`} placeholder="Note for the rider (optional)" value={st.note} maxLength={255} onChange={(e) => updateStop(st.key, { note: e.target.value })} />
+                <Input aria-label={t("Stop {v} note", { v: i + 1 })} placeholder={t("Note for the rider (optional)")} value={st.note} maxLength={255} onChange={(e) => updateStop(st.key, { note: e.target.value })} />
               </div>
             )}
             {svc === "parcel" && (
               <div className="mt-2 grid grid-cols-2 gap-2 px-1 pb-1">
-                <Input aria-label={`Stop ${i + 1} receiver name`} placeholder="Receiver name" value={st.contact_name} onChange={(e) => updateStop(st.key, { contact_name: e.target.value })} />
-                <Input aria-label={`Stop ${i + 1} receiver phone`} type="tel" inputMode="tel" placeholder="Phone" value={st.contact_phone} onChange={(e) => updateStop(st.key, { contact_phone: e.target.value })} />
-                <Input className="col-span-2" aria-label={`Stop ${i + 1} what to hand over`} placeholder="What to drop here (optional)" value={st.note} onChange={(e) => updateStop(st.key, { note: e.target.value })} />
+                <Input aria-label={t("Stop {v} receiver name", { v: i + 1 })} placeholder={t("Receiver name")} value={st.contact_name} onChange={(e) => updateStop(st.key, { contact_name: e.target.value })} />
+                <Input aria-label={t("Stop {v} receiver phone", { v: i + 1 })} type="tel" inputMode="tel" placeholder={t("Phone")} value={st.contact_phone} onChange={(e) => updateStop(st.key, { contact_phone: e.target.value })} />
+                <Input className="col-span-2" aria-label={t("Stop {v} what to hand over", { v: i + 1 })} placeholder={t("What to drop here (optional)")} value={st.note} onChange={(e) => updateStop(st.key, { note: e.target.value })} />
               </div>
             )}
           </div>
@@ -649,16 +646,14 @@ function BookInner() {
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 ring-1 ring-brand-200">
               <Plus className="h-4 w-4" />
             </span>
-            <span className="flex-1">Add stop</span>
-            <span className="text-xs font-medium text-muted">Up to {maxStops}</span>
+            <span className="flex-1">{t("Add stop")}</span>
+            <span className="text-xs font-medium text-muted">{t("Up to {maxStops}", { maxStops: maxStops })}</span>
           </button>
         )}
-        {maxStops > 0 && activeStops.length >= maxStops && <p className="px-1 text-xs text-muted">That&apos;s the most stops for one booking ({maxStops}).</p>}
-        {svc === "parcel" && activeStops.length > 0 && <p className="px-1 text-xs text-muted">Each stop gets its own delivery PIN. Share it with that stop&apos;s receiver.</p>}
+        {maxStops > 0 && activeStops.length >= maxStops && <p className="px-1 text-xs text-muted">{t("That's the most stops for one booking ({maxStops}).", { maxStops: maxStops })}</p>}
+        {svc === "parcel" && activeStops.length > 0 && <p className="px-1 text-xs text-muted">{t("Each stop gets its own delivery PIN. Share it with that stop's receiver.")}</p>}
         {maxStops > 0 && activeStops.length > 0 && (
-          <p className="px-1 text-xs text-muted" data-testid="waiting-note">
-            Waiting fees: first {svcCfg?.fare?.stops?.free_wait_minutes ?? 3} min free per stop, then GH₵{Number(svcCfg?.fare?.stops?.wait_per_minute ?? 0.5).toFixed(2)}/min
-            {svcCfg?.fare?.stops?.wait_cap ? ` (up to GH₵${Number(svcCfg.fare.stops.wait_cap).toFixed(2)} per stop)` : ""}.
+          <p className="px-1 text-xs text-muted" data-testid="waiting-note">{t("Waiting fees: first")}{" "}{svcCfg?.fare?.stops?.free_wait_minutes ?? 3}{" "}{t("min free per stop, then GH₵{toFixed}/min", { toFixed: Number(svcCfg?.fare?.stops?.wait_per_minute ?? 0.5).toFixed(2) })}{svcCfg?.fare?.stops?.wait_cap ? t(" (up to GH₵{toFixed} per stop)", { toFixed: Number(svcCfg.fare.stops.wait_cap).toFixed(2) }) : ""}.
             
           </p>
         )}
@@ -690,13 +685,13 @@ function BookInner() {
           </button>
           {forOther && (
             <div className="mt-3 grid grid-cols-2 gap-3">
-              <Field label="Passenger name" htmlFor="pn">
-                <Input id="pn" value={otherName} onChange={(e) => setOtherName(e.target.value)} placeholder="Kofi" />
+              <Field label={t("Passenger name")} htmlFor="pn">
+                <Input id="pn" value={otherName} onChange={(e) => setOtherName(e.target.value)} placeholder={t("Kofi")} />
               </Field>
-              <Field label="Their phone" htmlFor="pp">
+              <Field label={t("Their phone")} htmlFor="pp">
                 <Input id="pp" type="tel" inputMode="tel" value={otherPhone} onChange={(e) => setOtherPhone(e.target.value)} placeholder="020 000 0000" />
               </Field>
-              <p className="col-span-2 text-xs text-muted">We&apos;ll text them the rider details and trip PIN.</p>
+              <p className="col-span-2 text-xs text-muted">{t("We'll text them the rider details and trip PIN.")}</p>
             </div>
           )}
         </Card>
@@ -705,59 +700,59 @@ function BookInner() {
       {svc === "parcel" && (
         <Card className="mt-4 space-y-4">
           <div>
-            <p className="mb-2 text-sm font-semibold">Parcel size</p>
+            <p className="mb-2 text-sm font-semibold">{t("Parcel size")}</p>
             <div className="grid grid-cols-3 gap-2">
               {SIZES.map((s) => (
                 <button key={s.value} type="button" onClick={() => setSize(s.value)} aria-pressed={size === s.value} className={`rounded-2xl px-2 py-3 text-center ring-1 ${size === s.value ? "bg-gold-50 ring-2 ring-gold-400" : "bg-white ring-line"}`}>
-                  <span className="block font-bold">{s.label}</span>
-                  <span className="block text-[11px] text-muted">{s.hint}</span>
+                  <span className="block font-bold">{t(s.label)}</span>
+                  <span className="block text-[11px] text-muted">{t(s.hint)}</span>
                 </button>
               ))}
             </div>
           </div>
-          <Field label="Weight (kg)" htmlFor="weight">
+          <Field label={t("Weight (kg)")} htmlFor="weight">
             <Input id="weight" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="e.g. 2.5" />
           </Field>
-          <Field label="What are you sending? (optional)" htmlFor="what">
-            <Input id="what" value={what} onChange={(e) => setWhat(e.target.value)} placeholder="Documents, food, phone…" />
+          <Field label={t("What are you sending? (optional)")} htmlFor="what">
+            <Input id="what" value={what} onChange={(e) => setWhat(e.target.value)} placeholder={t("Documents, food, phone…")} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Receiver's name" htmlFor="rn">
-              <Input id="rn" value={recName} onChange={(e) => setRecName(e.target.value)} placeholder="Abena" />
+            <Field label={t("Receiver's name")} htmlFor="rn">
+              <Input id="rn" value={recName} onChange={(e) => setRecName(e.target.value)} placeholder={t("Abena")} />
             </Field>
-            <Field label="Receiver's phone" htmlFor="rp">
+            <Field label={t("Receiver's phone")} htmlFor="rp">
               <Input id="rp" type="tel" inputMode="tel" value={recPhone} onChange={(e) => setRecPhone(e.target.value)} placeholder="024 000 0000" />
             </Field>
           </div>
-          <p className="text-xs text-muted">The receiver gives the rider a delivery PIN, so your parcel goes to the right person. The price comes from the weight you enter.</p>
+          <p className="text-xs text-muted">{t("The receiver gives the rider a delivery PIN, so your parcel goes to the right person. The price comes from the weight you enter.")}</p>
         </Card>
       )}
 
       <Card className="mt-4 space-y-3">
         <Segmented
-          label="When"
+          label={t("When")}
           value={when}
           onChange={setWhen}
           options={[
-            { value: "now", label: "Now" },
+            { value: "now", label: t("Now") },
             { value: "later", label: t("book.schedule") },
           ]}
         />
         {when === "later" && (
-          <Field label="Date and time" htmlFor="at">
+          <Field label={t("Date and time")} htmlFor="at">
             <Input id="at" type="datetime-local" min={minDate} value={at} onChange={(e) => setAt(e.target.value)} />
           </Field>
         )}
-        <Field label="Note for the rider (optional)" htmlFor="notes">
-          <Textarea id="notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Call when you reach the junction" />
+        <Field label={t("Note for the rider (optional)")} htmlFor="notes">
+          <Textarea id="notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("e.g. Call when you reach the junction")} />
         </Field>
       </Card>
 
-      {err && <Notice tone="red" className="mt-3">{err}</Notice>}
+      {err && <Notice tone="red" className="mt-3">{t(err)}</Notice>}
 
       <div className="pb-safe fixed inset-x-0 bottom-16 z-[950] border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:bottom-0 lg:left-64">
         <div className="mx-auto max-w-lg space-y-2 lg:max-w-3xl">
-          <PriceDetails quote={quote} busy={quoteBusy} error={quoteErr} binsLabel={isWaste ? binSummary(quote?.bin_count ?? binCount, quote?.bin_size || chosenBin, binSizes) : ""} onRetry={() => void refreshQuote("retry")} />
+          <PriceDetails quote={quote} busy={quoteBusy} error={t(quoteErr ?? "")} binsLabel={isWaste ? binSummary(quote?.bin_count ?? binCount, quote?.bin_size || chosenBin, binSizes) : ""} onRetry={() => void refreshQuote("retry")} />
           <Button size="lg" block onClick={seePrice} loading={quoteBusy} disabled={!!svcCfg && !svcCfg.bookable} data-testid="see-price">
             {t("book.seePrice")}
           </Button>
@@ -773,51 +768,51 @@ function PriceDetails(props: { quote: PriceQuote | null; busy: boolean; error: s
   if (!quote && error) {
     return (
       <div className="space-y-2" data-testid="live-fare">
-        <Notice tone="red">{error}</Notice>
-        <Button size="sm" variant="secondary" onClick={onRetry}>Try again</Button>
+        <Notice tone="red">{t(error)}</Notice>
+        <Button size="sm" variant="secondary" onClick={onRetry}>{t("Try again")}</Button>
       </div>
     );
   }
   if (!quote) {
-    return busy ? <p className="text-sm text-muted" aria-live="polite" data-testid="live-fare">Getting your price…</p> : null;
+    return busy ? <p className="text-sm text-muted" aria-live="polite" data-testid="live-fare">{t("Getting your price…")}</p> : null;
   }
   const source = routeSourceLabel(quote.breakdown.source);
   return (
-    <Card className={`space-y-2 ${busy ? "opacity-70" : ""}`} aria-label="Price" data-testid="live-fare">
+    <Card className={`space-y-2 ${busy ? "opacity-70" : ""}`} aria-label={t("Price")} data-testid="live-fare">
       {binsLabel && (
         <div className="flex justify-between text-[15px]" data-testid="quote-bins">
-          <span className="text-muted">Bins</span>
-          <span className="text-right font-semibold">{binsLabel}</span>
+          <span className="text-muted">{t("Bins")}</span>
+          <span className="text-right font-semibold">{t(binsLabel)}</span>
         </div>
       )}
       {quoteRows(quote).map((row) => (
         <div key={row.key} className="flex justify-between text-[15px]">
-          <span className="text-muted">{row.label}</span>
+          <span className="text-muted">{t(row.label)}</span>
           <span className="font-semibold">{money(row.amount)}</span>
         </div>
       ))}
       <div className="flex justify-between text-[15px]">
-        <span className="text-muted">Subtotal</span>
+        <span className="text-muted">{t("Subtotal")}</span>
         <span className="font-semibold">{money(quote.breakdown.subtotal)}</span>
       </div>
       {quote.breakdown.multipliers_applied.map((m) => (
         <div key={`${m.name}-${m.value}`} className="flex justify-between text-[15px]">
-          <span className="text-muted">{multiplierLabel(m.name, String(m.value))}</span>
-          <span className="font-semibold">x{m.value}</span>
+          <span className="text-muted">{t(multiplierLabel(m.name, String(m.value)))}</span>
+          <span className="font-semibold">x{t(m.value)}</span>
         </div>
       ))}
       <div className="flex items-end justify-between border-t border-line pt-2">
         <span className="font-bold">{t("book.total")}</span>
         <span className="text-2xl font-extrabold text-brand-900" data-testid="quote-total">{money(quote.total)}</span>
       </div>
-      {quote.breakdown.minimum_applied && <p className="text-xs font-semibold text-brand-800">Minimum fare applied</p>}
-      {source && <p className="text-xs text-muted">Distance from {source}</p>}
+      {quote.breakdown.minimum_applied && <p className="text-xs font-semibold text-brand-800">{t("Minimum fare applied")}</p>}
+      {source && <p className="text-xs text-muted">{t("Distance from {source}", { source: source })}</p>}
       {held && <p className={`text-xs ${heldUrgent ? "font-semibold text-red-600" : "text-muted"}`}>{held}</p>}
-      {busy && <p className="text-xs text-muted">Updating the price…</p>}
+      {busy && <p className="text-xs text-muted">{t("Updating the price…")}</p>}
       {error && (
         <div className="space-y-2">
-          <Notice tone="red">{error}</Notice>
-          <Button size="sm" variant="secondary" onClick={onRetry}>Try again</Button>
+          <Notice tone="red">{t(error)}</Notice>
+          <Button size="sm" variant="secondary" onClick={onRetry}>{t("Try again")}</Button>
         </div>
       )}
     </Card>
@@ -839,6 +834,7 @@ function PromoBox(props: {
   onApply: (code: string) => void;
   onRemove: () => void;
 }) {
+  const { t } = useT();
   const { className = "", applied, saving, requested, offers, open, setOpen, input, setInput, busy, pending, onApply, onRemove } = props;
   const rejected = !!requested && !pending && !applied;
   if (applied) {
@@ -848,12 +844,10 @@ function PromoBox(props: {
           <Tag className="h-5 w-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-bold">Promo {applied}</p>
-          <p className="text-sm text-emerald-700">{saving && Number(saving) > 0 ? `You save ${money(saving)}` : "We'll pass this code with your booking."}</p>
+          <p className="font-bold">{t("Promo {applied}", { applied: applied })}</p>
+          <p className="text-sm text-emerald-700">{saving && Number(saving) > 0 ? t("You save {money}", { money: money(saving) }) : t("We'll pass this code with your booking.")}</p>
         </div>
-        <Button size="sm" variant="secondary" onClick={onRemove} loading={busy}>
-          Remove
-        </Button>
+        <Button size="sm" variant="secondary" onClick={onRemove} loading={busy}>{t("Remove")}</Button>
       </Card>
     );
   }
@@ -868,10 +862,8 @@ function PromoBox(props: {
           }}
         >
           <Tag className="h-5 w-5 shrink-0 text-gold-600" />
-          <input autoFocus value={input} onChange={(e) => setInput(e.target.value.toUpperCase())} placeholder="Enter promo code" aria-label="Promo code" className="h-11 min-w-0 flex-1 bg-transparent font-semibold uppercase outline-none placeholder:font-normal placeholder:normal-case" />
-          <Button size="sm" type="submit" disabled={!input.trim()} loading={busy} data-testid="apply-promo">
-            Apply
-          </Button>
+          <input autoFocus value={input} onChange={(e) => setInput(e.target.value.toUpperCase())} placeholder={t("Enter promo code")} aria-label={t("Promo code")} className="h-11 min-w-0 flex-1 bg-transparent font-semibold uppercase outline-none placeholder:font-normal placeholder:normal-case" />
+          <Button size="sm" type="submit" disabled={!input.trim()} loading={busy} data-testid="apply-promo">{t("Apply")}</Button>
         </form>
       ) : (
         <button type="button" onClick={() => setOpen(true)} className="flex min-h-11 w-full items-center gap-3 text-left" data-testid="add-promo">
@@ -879,13 +871,13 @@ function PromoBox(props: {
             <Tag className="h-5 w-5" />
           </span>
           <span className="flex-1">
-            <span className="block font-bold text-brand-800">Add promo code</span>
-            {offers > 0 && <span className="block text-xs text-muted">{offers} offer{offers > 1 ? "s" : ""} available — see Promotions</span>}
+            <span className="block font-bold text-brand-800">{t("Add promo code")}</span>
+            {offers > 0 && <span className="block text-xs text-muted">{t(offers > 1 ? "{offers} offers available — see Promotions" : "{offers} offer available — see Promotions", { offers })}</span>}
           </span>
           <ChevronRight className="h-5 w-5 text-muted" />
         </button>
       )}
-      {rejected && <p className="mt-2 text-sm text-red-600">“{requested}” can&apos;t be used on this booking.</p>}
+      {rejected && <p className="mt-2 text-sm text-red-600">{t("“{requested}” can't be used on this booking.", { requested: requested })}</p>}
     </Card>
   );
 }

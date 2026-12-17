@@ -8,8 +8,9 @@ import { api, errorMessage } from "@/lib/api";
 import { prepareDocumentFile } from "@/lib/documents";
 import { initials, normalisePhone, prettyPhone } from "@/lib/format";
 import { EMERGENCY_KEYS, isDirty, unsavedKeys } from "@/lib/rider-profile-save";
-import { LANGUAGES } from "@/lib/i18n";
+import { LANGUAGES, useT } from "@/lib/i18n";
 import type { RiderProfile } from "@/lib/types";
+import { tr } from "@/lib/translate";
 
 const FIELDS: { key: keyof RiderProfile; label: string; type?: string; group: string; placeholder?: string }[] = [
   { key: "full_name", label: "Full name", group: "You" },
@@ -29,6 +30,7 @@ const FIELDS: { key: keyof RiderProfile; label: string; type?: string; group: st
 ];
 
 export default function RiderProfilePage() {
+  const { t } = useT();
   const { refreshMe } = useAuth();
   const toast = useToast();
   const q = useQuery(() => api.profile.get() as Promise<RiderProfile>, []);
@@ -76,19 +78,19 @@ export default function RiderProfilePage() {
     void refreshMe();
     const lost = unsavedKeys(body, fresh as unknown as Record<string, unknown>, checkKeys);
     if (lost.length) {
-      toast("error", "Your changes weren't saved. Please try again.");
+      toast("error", t("Your changes weren't saved. Please try again."));
       return;
     }
     toast("success", successText);
   }
   async function save() {
     const phone = f.emergency_contact_phone?.trim();
-    if (phone && !normalisePhone(phone)) return toast("error", "Enter a Ghana phone number for your emergency contact.");
+    if (phone && !normalisePhone(phone)) return toast("error", t("Enter a Ghana phone number for your emergency contact."));
     await persist("save", bodyFromForm(), "Profile saved");
   }
   async function saveEmergency() {
     const phone = normalisePhone(f.emergency_contact_phone || "");
-    if (!f.emergency_contact_name?.trim() || !phone) return toast("error", "Add a name and a Ghana phone number.");
+    if (!f.emergency_contact_name?.trim() || !phone) return toast("error", t("Add a name and a Ghana phone number."));
     await persist(
       "emergency",
       {
@@ -103,8 +105,8 @@ export default function RiderProfilePage() {
   async function uploadPhoto(file: File) {
     try {
       const prepared = await prepareDocumentFile(file);
-      if (prepared.type === "application/pdf") return toast("error", "Please choose a photo, not a PDF.");
-      const r = await run("photo", () => api.profile.photo(prepared), "Photo updated");
+      if (prepared.type === "application/pdf") return toast("error", t("Please choose a photo, not a PDF."));
+      const r = await run("photo", () => api.profile.photo(prepared), t("Photo updated"));
       if (r) q.setData(r);
     } catch (e) {
       toast("error", e instanceof Error ? e.message : errorMessage(e));
@@ -114,15 +116,15 @@ export default function RiderProfilePage() {
   const groups = [...new Set(FIELDS.map((x) => x.group))];
   return (
     <div className="pb-6">
-      <TopBar title="Profile" back="/rider/account" />
+      <TopBar title={t("Profile")} back="/rider/account" />
       {q.loading ? (
         <Skeleton className="h-96" />
       ) : q.error || !p ? (
-        <ErrorState message={q.error || ""} onRetry={q.reload} />
+        <ErrorState message={t(q.error ?? "") || ""} onRetry={q.reload} />
       ) : (
         <>
           <Card className="flex items-center gap-4">
-            <button type="button" onClick={() => photo.current?.click()} className="relative" aria-label="Change profile photo">
+            <button type="button" onClick={() => photo.current?.click()} className="relative" aria-label={t("Change profile photo")}>
               {p.photo_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={p.photo_url} alt="" className="h-20 w-20 rounded-full object-cover ring-4 ring-gold-200" />
@@ -147,31 +149,31 @@ export default function RiderProfilePage() {
               </div>
             </div>
           </Card>
-          {p.profile_missing_fields.length > 0 && <p className="mt-2 text-sm text-muted">Still needed: {p.profile_missing_fields.map((x) => x.replace(/_/g, " ")).join(", ")}.</p>}
-          {p.profile_missing_fields.includes("profile_photo") && <Notice tone="gold" className="mt-3">Add a clear profile photo. Your checklist stays incomplete until the photo is saved.</Notice>}
+          {p.profile_missing_fields.length > 0 && <p className="mt-2 text-sm text-muted">{t("Still needed: {join}.", { join: p.profile_missing_fields.map((x) => x.replace(/_/g, " ")).join(", ") })}</p>}
+          {p.profile_missing_fields.includes("profile_photo") && <Notice tone="gold" className="mt-3">{t("Add a clear profile photo. Your checklist stays incomplete until the photo is saved.")}</Notice>}
           {groups.map((g) => (
-            <Section key={g} title={g} className="mt-5">
+            <Section key={g} title={tr(g)} className="mt-5">
               <Card className="space-y-3" id={g === "Emergency contact" ? "emergency" : undefined}>
                 {FIELDS.filter((x) => x.group === g).map((x) => (
-                  <Field key={x.key} label={x.label} htmlFor={x.key}>
-                    <Input id={x.key} type={x.type ?? "text"} value={f[x.key] ?? ""} placeholder={x.placeholder} onChange={(e) => setF((s) => ({ ...s, [x.key]: e.target.value }))} className={p.profile_missing_fields.includes(x.key) && !f[x.key] ? "ring-2 ring-gold-400" : ""} />
+                  <Field key={x.key} label={t(x.label)} htmlFor={x.key}>
+                    <Input id={x.key} type={x.type ?? "text"} value={f[x.key] ?? ""} placeholder={t(x.placeholder ?? "")} onChange={(e) => setF((s) => ({ ...s, [x.key]: e.target.value }))} className={p.profile_missing_fields.includes(x.key) && !f[x.key] ? "ring-2 ring-gold-400" : ""} />
                   </Field>
                 ))}
                 {g === "You" && (
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Gender" htmlFor="gender">
+                    <Field label={t("Gender")} htmlFor="gender">
                       <Select id="gender" value={f.gender ?? ""} onChange={(e) => setF((s) => ({ ...s, gender: e.target.value }))}>
-                        <option value="">Select gender</option>
-                        <option value="male">Male</option>
-                        <option value="female">Female</option>
-                        <option value="other">Other</option>
+                        <option value="">{t("Select gender")}</option>
+                        <option value="male">{t("Male")}</option>
+                        <option value="female">{t("Female")}</option>
+                        <option value="other">{t("Other")}</option>
                       </Select>
                     </Field>
-                    <Field label="Language" htmlFor="lang">
+                    <Field label={t("Language for SMS and calls")} hint={t("Used for text messages and calls from Rydnow. It does not change the app language.")} htmlFor="lang">
                       <Select id="lang" value={f.preferred_language ?? "en"} onChange={(e) => setF((s) => ({ ...s, preferred_language: e.target.value }))}>
                         {LANGUAGES.map((l) => (
                           <option key={l.code} value={l.code}>
-                            {l.label}
+                            {t(l.label)}
                           </option>
                         ))}
                       </Select>
@@ -180,12 +182,10 @@ export default function RiderProfilePage() {
                 )}
                 {g === "Emergency contact" && (
                   <>
-                    <p className="text-sm text-muted">We call this person if you need help on a trip. Saving the name and phone completes that checklist step.</p>
-                    <Button block onClick={() => void saveEmergency()} loading={busy === "emergency"}>
-                      Save emergency contact
-                    </Button>
+                    <p className="text-sm text-muted">{t("We call this person if you need help on a trip. Saving the name and phone completes that checklist step.")}</p>
+                    <Button block onClick={() => void saveEmergency()} loading={busy === "emergency"}>{t("Save emergency contact")}</Button>
                     {p.emergency_contact_name && p.emergency_contact_phone ? (
-                      <p className="text-sm font-semibold text-brand-700">Saved emergency contact: {p.emergency_contact_name}{p.emergency_contact_relationship ? ` (${p.emergency_contact_relationship})` : ""}</p>
+                      <p className="text-sm font-semibold text-brand-700">{t("Saved emergency contact: {emergency_contact_name}", { emergency_contact_name: p.emergency_contact_name })}{p.emergency_contact_relationship ? ` (${p.emergency_contact_relationship})` : ""}</p>
                     ) : null}
                   </>
                 )}
@@ -193,11 +193,9 @@ export default function RiderProfilePage() {
             </Section>
           ))}
           {dirty ? (
-            <Button block size="lg" className="mt-5" onClick={() => void save()} loading={busy === "save"}>
-              Save profile
-            </Button>
+            <Button block size="lg" className="mt-5" onClick={() => void save()} loading={busy === "save"}>{t("Save profile")}</Button>
           ) : (
-            <p className="mt-5 text-center text-sm font-semibold text-brand-700">All changes saved</p>
+            <p className="mt-5 text-center text-sm font-semibold text-brand-700">{t("All changes saved")}</p>
           )}
         </>
       )}

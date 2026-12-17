@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth, useConfig, useQuery } from "@/components/providers";
 import { api, DEMO_MODE } from "@/lib/api";
 import { isActive } from "@/lib/format";
+import { tr } from "@/lib/translate";
 
 export type Trip = { id: string; service: string; title: string; when: string; fare: string; status: string; href: string };
 export type Place = { id: string; name: string; address: string; kind: "home" | "work" | "star"; href: string };
@@ -154,8 +155,8 @@ export function useHomeData() {
     referralBonus: refs.data?.referrer_bonus ?? null,
     referralCode: refs.data?.my_code ?? null,
     promoCount: promos.data?.results.length ?? 0,
-    promoTitle: topPromo ? (promos.data?.saved ? `${topPromo.code} saved` : topPromo.discount_label) : "Promotions",
-    promoSub: topPromo ? (promos.data?.saved ? "On your next trip" : topPromo.name || `Code ${topPromo.code}`) : "Have a promo code? Add it here",
+    promoTitle: topPromo ? (promos.data?.saved ? tr("{code} saved", { code: topPromo.code }) : topPromo.discount_label) : "Promotions",
+    promoSub: topPromo ? (promos.data?.saved ? "On your next trip" : topPromo.name || tr("Code {code}", { code: topPromo.code })) : "Have a promo code? Add it here",
     unread: notif.data?.unread_count ?? 0,
   };
 }

@@ -34,19 +34,19 @@ export default function Account() {
 
   async function becomeRider() {
     const r = await confirm({
-      title: "Become a rider?",
-      body: "This adds a rider profile to your account. You can still book rides as a customer, and you can switch back any time.",
-      confirmLabel: "Become a rider",
+      title: t("Become a rider?"),
+      body: t("This adds a rider profile to your account. You can still book rides as a customer, and you can switch back any time."),
+      confirmLabel: t("Become a rider"),
     });
     if (!r.ok) return;
     setBecoming(true);
     try {
       const res = await api.auth.becomeRider();
       signIn(res.access, res.refresh, "rider");
-      toast("success", "You're set up to ride. Finish your application to start earning.");
+      toast("success", t("You're set up to ride. Finish your application to start earning."));
       router.push("/rider/onboarding");
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) toast("error", "Becoming a rider isn't available yet. Please try again shortly.");
+      if (e instanceof ApiError && e.status === 404) toast("error", t("Becoming a rider isn't available yet. Please try again shortly."));
       else toast("error", errorMessage(e));
     } finally {
       setBecoming(false);
@@ -55,20 +55,19 @@ export default function Account() {
 
   return (
     <div>
-      <TopBar title="Account" back={false} />
+      <TopBar title={t("Account")} back={false} />
       <Card className="flex items-center gap-4">
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-700 text-xl font-bold text-white ring-4 ring-gold-200">{initials(name)}</span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-lg font-bold">{name || "Your profile"}</p>
+          <p className="truncate text-lg font-bold">{t(name) || t("Your profile")}</p>
           <p className="text-sm text-muted">{prettyPhone(me?.phone)}</p>
           {p.data && (
-            <p className="mt-1 text-xs text-muted">
-              {p.data.total_bookings} trips{p.data.rating_average ? ` · ★ ${Number(p.data.rating_average).toFixed(1)}` : ""}
+            <p className="mt-1 text-xs text-muted">{t("{total_bookings} trips", { total_bookings: p.data.total_bookings })}{p.data.rating_average ? ` · ★ ${Number(p.data.rating_average).toFixed(1)}` : ""}
             </p>
           )}
         </div>
       </Card>
-      {p.data && Number(p.data.outstanding_fees) > 0 && <Badge tone="red" className="mt-3">Outstanding fees {money(p.data.outstanding_fees)}</Badge>}
+      {p.data && Number(p.data.outstanding_fees) > 0 && <Badge tone="red" className="mt-3">{t("Outstanding fees {money}", { money: money(p.data.outstanding_fees) })}</Badge>}
 
       <div className="mt-4 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-gold-200">
         <Row
@@ -78,44 +77,44 @@ export default function Account() {
             else switchRole("rider", approved ? "/rider" : "/rider/onboarding");
           }}
           icon={<Bike className="h-5 w-5" />}
-          title={riderTitle}
-          subtitle={becoming ? "Setting up your rider profile…" : riderHint}
+          title={t(riderTitle)}
+          subtitle={becoming ? t("Setting up your rider profile…") : t(riderHint)}
         />
       </div>
-      <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-gold-200" aria-label="Rewards">
-        <Row href="/account/referrals" icon={<Gift className="h-5 w-5 text-gold-600" />} title="Refer and earn" subtitle={refs.data && Number(refs.data.referrer_bonus) > 0 ? `Get ${money(refs.data.referrer_bonus)} for every friend who rides` : "Invite friends to Rydnow"} />
-        <Row href="/account/gift-cards" icon={<Gift className="h-5 w-5 text-gold-600" />} title="Gift cards" subtitle="Buy, share and redeem gift cards" />
-        <Row href="/account/promotions" icon={<Tag className="h-5 w-5 text-gold-600" />} title="Promotions" subtitle={promos.data?.saved_code ? `${promos.data.saved_code} saved for your next booking` : promoCount ? `${promoCount} offer${promoCount > 1 ? "s" : ""} available · add a code` : "Add a promo code"} />
+      <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-gold-200" aria-label={t("Rewards")}>
+        <Row href="/account/referrals" icon={<Gift className="h-5 w-5 text-gold-600" />} title={t("Refer and earn")} subtitle={refs.data && Number(refs.data.referrer_bonus) > 0 ? t("Get {money} for every friend who rides", { money: money(refs.data.referrer_bonus) }) : t("Invite friends to Rydnow")} />
+        <Row href="/account/gift-cards" icon={<Gift className="h-5 w-5 text-gold-600" />} title={t("Gift cards")} subtitle={t("Buy, share and redeem gift cards")} />
+        <Row href="/account/promotions" icon={<Tag className="h-5 w-5 text-gold-600" />} title={t("Promotions")} subtitle={promos.data?.saved_code ? t("{saved_code} saved for your next booking", { saved_code: promos.data.saved_code }) : promoCount ? t("{promoCount} offer{v} available · add a code", { promoCount: promoCount, v: promoCount > 1 ? "s" : "" }) : t("Add a promo code")} />
       </div>
       <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-line">
-        <Row href="/account/profile" icon={<User className="h-5 w-5" />} title="Profile" subtitle="Name, email and language" />
-        <Row href="/account/places" icon={<MapPin className="h-5 w-5" />} title="Saved places" subtitle="Home, work and favourite spots" />
-        <Row href="/account/safety" icon={<ShieldCheck className="h-5 w-5" />} title="Safety" subtitle="Emergency contacts and trip sharing" />
-        <Row href="/account/recurring" icon={<Repeat className="h-5 w-5" />} title="Repeat bookings" subtitle="Daily rides and weekly waste pickups" />
+        <Row href="/account/profile" icon={<User className="h-5 w-5" />} title={t("Profile")} subtitle={t("Name, email and language")} />
+        <Row href="/account/places" icon={<MapPin className="h-5 w-5" />} title={t("Saved places")} subtitle={t("Home, work and favourite spots")} />
+        <Row href="/account/safety" icon={<ShieldCheck className="h-5 w-5" />} title={t("Safety")} subtitle={t("Emergency contacts and trip sharing")} />
+        <Row href="/account/recurring" icon={<Repeat className="h-5 w-5" />} title={t("Repeat bookings")} subtitle={t("Daily rides and weekly waste pickups")} />
       </div>
       <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-line">
-        <Row href="/account/business" icon={<Briefcase className="h-5 w-5" />} title="Business account" subtitle="Team bookings and monthly invoices" />
-        <Row href="/account/waste" icon={<Trash2 className="h-5 w-5" />} title="Waste sites" subtitle="Compounds and flats for collection" />
+        <Row href="/account/business" icon={<Briefcase className="h-5 w-5" />} title={t("Business account")} subtitle={t("Team bookings and monthly invoices")} />
+        <Row href="/account/waste" icon={<Trash2 className="h-5 w-5" />} title={t("Waste sites")} subtitle={t("Compounds and flats for collection")} />
       </div>
       <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-line">
-        <Row href="/support" icon={<LifeBuoy className="h-5 w-5" />} title="Help and disputes" subtitle="Report a problem with a trip" />
-        <Row href="/settings" icon={<Bell className="h-5 w-5" />} title="Notifications and language" />
+        <Row href="/support" icon={<LifeBuoy className="h-5 w-5" />} title={t("Help and disputes")} subtitle={t("Report a problem with a trip")} />
+        <Row href="/settings" icon={<Bell className="h-5 w-5" />} title={t("Notifications and language")} />
         {DEMO_MODE && (
           <Row
             onClick={async () => {
-              const r = await confirm({ title: "Reset demo data?", body: "All sample trips and balances go back to the start.", confirmLabel: "Reset" });
+              const r = await confirm({ title: t("Reset demo data?"), body: t("All sample trips and balances go back to the start."), confirmLabel: t("Reset") });
               if (!r.ok) return;
               const { resetDemo } = await import("@/lib/demo");
               resetDemo();
               window.location.reload();
             }}
             icon={<RotateCcw className="h-5 w-5" />}
-            title="Reset demo data"
+            title={t("Reset demo data")}
           />
         )}
         <Row
           onClick={async () => {
-            const r = await confirm({ title: "Sign out?", confirmLabel: t("common.signOut") });
+            const r = await confirm({ title: t("Sign out?"), confirmLabel: t("common.signOut") });
             if (r.ok) logout();
           }}
           icon={<LogOut className="h-5 w-5 text-red-600" />}
@@ -123,7 +122,7 @@ export default function Account() {
         />
       </div>
       <SocialLinks className="mt-8" compact />
-      <p className="mt-3 text-center text-xs text-muted">Rydnow · Made for Ghana</p>
+      <p className="mt-3 text-center text-xs text-muted">{t("Rydnow · Made for Ghana")}</p>
     </div>
   );
 }

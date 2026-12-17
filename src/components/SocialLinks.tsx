@@ -1,6 +1,9 @@
+"use client";
+
 import type { ReactNode } from "react";
 import { SOCIAL_HANDLE, SOCIAL_LINKS, type SocialKey } from "@/lib/social";
 
+import { useT } from "@/lib/i18n";
 const ICONS: Record<SocialKey, ReactNode> = {
   instagram: (
     <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
@@ -33,9 +36,10 @@ const ICONS: Record<SocialKey, ReactNode> = {
 };
 
 export function SocialLinks({ className = "", compact = false }: { className?: string; compact?: boolean }) {
+  const { t } = useT();
   return (
     <div className={`flex flex-col items-center gap-2.5 ${className}`} data-testid="social-links">
-      <p className={`font-semibold text-muted ${compact ? "text-xs" : "text-sm"}`}>Follow us @{SOCIAL_HANDLE}</p>
+      <p className={`font-semibold text-muted ${compact ? "text-xs" : "text-sm"}`}>{t("Follow us @{SOCIAL_HANDLE}", { SOCIAL_HANDLE: SOCIAL_HANDLE })}</p>
       <ul className="flex items-center gap-2">
         {SOCIAL_LINKS.map((s) => (
           <li key={s.key}>
@@ -43,8 +47,8 @@ export function SocialLinks({ className = "", compact = false }: { className?: s
               href={s.href}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={s.label}
-              title={s.label}
+              aria-label={t(s.label)}
+              title={t(s.label)}
               className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-brand-800 ring-1 ring-line transition hover:bg-brand-50 hover:text-brand-700 hover:ring-brand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
             >
               {ICONS[s.key]}

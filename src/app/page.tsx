@@ -29,7 +29,7 @@ function Hero() {
         </g>
       </svg>
       <h1 className="relative text-[2.05rem] font-extrabold leading-[1.12] tracking-tight text-white sm:text-4xl lg:text-[2.55rem] lg:leading-[1.12]">
-        <span className="block">{title}</span>
+        <span className="block">{t(title)}</span>
         <span className="text-gold-400">{t("welcome.done")}</span>
       </h1>
       <p className="relative mt-4 max-w-md text-[16px] leading-relaxed text-white/90 lg:mt-5 lg:text-lg">{t("welcome.subtitle")}</p>
@@ -64,7 +64,7 @@ export default function Welcome() {
             ].map((s) => (
               <li key={s.label} className={`flex flex-col items-center gap-1.5 rounded-2xl py-3 ${s.c}`}>
                 <s.icon className="h-6 w-6" />
-                {s.label}
+                {t(s.label)}
               </li>
             ))}
           </ul>
@@ -86,11 +86,9 @@ export default function Welcome() {
           </div>
           <p className="mt-2 flex items-center justify-center gap-4 text-xs text-muted">
             <span className="flex items-center gap-1">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" /> Verified riders
-            </span>
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />{" "}{t("Verified riders")}</span>
             <span className="flex items-center gap-1">
-              <Wallet className="h-4 w-4 text-gold-600" /> MoMo, card or cash
-            </span>
+              <Wallet className="h-4 w-4 text-gold-600" />{" "}{t("MoMo, card or cash")}</span>
           </p>
           <SocialLinks className="mt-6" />
         </div>

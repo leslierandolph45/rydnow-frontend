@@ -9,6 +9,8 @@ import { useEffect, useRef, useState } from "react";
 import { bearing, fetchRoadRoute, metresBetween, straightRoute, type RoadRoute } from "@/lib/route";
 import MapViewLeaflet, { ACCRA as L_ACCRA, type MapProps } from "./MapViewLeaflet";
 
+import { useT } from "@/lib/i18n";
+import { tr } from "@/lib/translate";
 export const ACCRA = L_ACCRA;
 export type { MapProps };
 /** Fired by an external locate button (customer home) to centre the map on the customer. */
@@ -70,21 +72,21 @@ function el(html: string, cls = "") {
 }
 
 const pickupHtml = (label?: string) => `
-  <div class="rn-mk rn-pickup" aria-label="Pickup">
+  <div class="rn-mk rn-pickup" aria-label="${tr("Pickup")}">
     ${label ? `<div class="rn-label"><span class="rn-label-k">Pickup</span><span class="rn-label-v">${label}</span></div>` : ""}
     <div class="rn-dot rn-dot-pickup"><span></span></div>
     <div class="rn-stem"></div>
   </div>`;
 const dropoffHtml = (label?: string) => `
-  <div class="rn-mk rn-dropoff" aria-label="Drop-off">
+  <div class="rn-mk rn-dropoff" aria-label="${tr("Drop-off")}">
     ${label ? `<div class="rn-label rn-label-dark"><span class="rn-label-k">Drop-off</span><span class="rn-label-v">${label}</span></div>` : ""}
     <div class="rn-sq"><span></span></div>
     <div class="rn-stem"></div>
   </div>`;
 const stopHtml = (n: number, done: boolean) => `
-  <div class="rn-stop ${done ? "rn-stop-done" : ""}" aria-label="Stop ${n}">${done ? "✓" : n}</div>`;
-const disposalHtml = () => `<div class="rn-stop rn-disposal" aria-label="Disposal site">♻</div>`;
-const meHtml = () => `<div class="rn-me" aria-label="You are here"><span class="rn-me-pulse"></span><span class="rn-me-dot"></span></div>`;
+  <div class="rn-stop ${done ? "rn-stop-done" : ""}" aria-label="${tr("Stop {n}", { n })}">${done ? "✓" : n}</div>`;
+const disposalHtml = () => `<div class="rn-stop rn-disposal" aria-label="${tr("Disposal site")}">♻</div>`;
+const meHtml = () => `<div class="rn-me" aria-label="${tr("You are here")}"><span class="rn-me-pulse"></span><span class="rn-me-dot"></span></div>`;
 // Top-down motorbike with rider, pointing up (north) at heading 0. Rydnow riders ride motorbikes: never a car.
 const bikeSvg = (size: number) => `
       <svg viewBox="0 0 40 64" width="${(size * 40) / 64}" height="${size}">
@@ -102,12 +104,12 @@ const bikeSvg = (size: number) => `
         <rect x="14.8" y="42.5" width="10.4" height="2.4" rx="1.2" fill="#ef4444"/>
       </svg>`;
 const riderHtml = () => `
-  <div class="rn-rider" aria-label="Rider">
+  <div class="rn-rider" aria-label="${tr("Rider")}">
     <div class="rn-rider-halo"></div>
     <div class="rn-rider-body">${bikeSvg(46)}</div>
   </div>`;
 // Inner element is rotated: MapLibre owns the marker element's own transform.
-const nearbyHtml = (heading?: number) => `<div class="rn-nearby" aria-label="Nearby rider"><div class="rn-nearby-body" style="transform:rotate(${heading ?? 0}deg)">${bikeSvg(32)}</div></div>`;
+const nearbyHtml = (heading?: number) => `<div class="rn-nearby" aria-label="${tr("Nearby rider")}"><div class="rn-nearby-body" style="transform:rotate(${heading ?? 0}deg)">${bikeSvg(32)}</div></div>`;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -121,6 +123,7 @@ function webglOk() {
 }
 
 export default function MapView(props: MapProps) {
+  const { t } = useT();
   const [fallback, setFallback] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -128,7 +131,7 @@ export default function MapView(props: MapProps) {
     if (!webglOk()) setFallback(true);
     setReady(true);
   }, []);
-  if (!ready) return <div className="skeleton h-full w-full" aria-label="Loading map" />;
+  if (!ready) return <div className="skeleton h-full w-full" aria-label={t("Loading map")} />;
   if (fallback) return <MapViewLeaflet {...props} />;
   return <VectorMap {...props} onFail={() => setFallback(true)} />;
 }
@@ -153,6 +156,7 @@ function VectorMap({
   locateButton = true,
   onFail,
 }: MapProps & { onFail: () => void }) {
+  const { t: tt } = useT();
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -492,12 +496,12 @@ function VectorMap({
 
   return (
     <div className={`relative isolate overflow-hidden ${className}`} style={{ height }}>
-      <div ref={box} className="rn-map h-full w-full" role="region" aria-label="Map" />
-      {!loaded && <div className="skeleton absolute inset-0" aria-label="Loading map" />}
+      <div ref={box} className="rn-map h-full w-full" role="region" aria-label={tt("Map")} />
+      {!loaded && <div className="skeleton absolute inset-0" aria-label={tt("Loading map")} />}
       {interactive && locateButton && (
         <button
           type="button"
-          aria-label="Centre on my location"
+          aria-label={tt("Centre on my location")}
           onClick={locate}
           style={{ bottom: 14 + paddingBottom }}
           className="absolute right-3 z-[5] flex h-11 w-11 items-center justify-center rounded-full bg-white text-brand-700 shadow-[0_4px_14px_rgba(11,30,91,.22)] ring-1 ring-black/5 transition active:scale-95"
@@ -507,7 +511,7 @@ function VectorMap({
       )}
       {picker && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 z-[6] -translate-x-1/2 -translate-y-full" aria-hidden>
-          <div className="mx-auto mb-1.5 w-max whitespace-nowrap rounded-full bg-brand-900 px-3 py-1 text-xs font-bold text-white shadow-lg">{picker.label ?? "Move the map to set the pin"}</div>
+          <div className="mx-auto mb-1.5 w-max whitespace-nowrap rounded-full bg-brand-900 px-3 py-1 text-xs font-bold text-white shadow-lg">{tt(picker.label ?? "") ?? tt("Move the map to set the pin")}</div>
           <div className="rn-mk mx-auto w-max">
             <div className="rn-dot rn-dot-pickup"><span></span></div>
             <div className="rn-stem"></div>

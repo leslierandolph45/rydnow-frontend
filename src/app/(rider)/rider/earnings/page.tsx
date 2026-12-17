@@ -8,6 +8,7 @@ import { Badge, Button, Card, ErrorState, Field, Input, Section, Segmented, Sele
 import { api, errorMessage } from "@/lib/api";
 import { dateOnly, downloadBlob, money } from "@/lib/format";
 
+import { useT } from "@/lib/i18n";
 // Rates and acceptance come as fractions (0.80) or percentages (15.00); show them as percentages.
 const asPct = (v: string | number) => {
   const n = Number(v);
@@ -16,6 +17,7 @@ const asPct = (v: string | number) => {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export default function Earnings() {
+  const { t: tt } = useT();
   const [period, setPeriod] = useState<"day" | "week" | "month">("week");
   const e = useQuery(() => api.rider.earnings(period), [period]);
   const goals = useQuery(() => api.rider.goals(), []);
@@ -49,38 +51,38 @@ export default function Earnings() {
 
   return (
     <div>
-      <TopBar title="Earnings" back={false} />
-      <Segmented label="Period" value={period} onChange={setPeriod} options={[{ value: "day", label: "Today" }, { value: "week", label: "This week" }, { value: "month", label: "This month" }]} />
+      <TopBar title={tt("Earnings")} back={false} />
+      <Segmented label={tt("Period")} value={period} onChange={setPeriod} options={[{ value: "day", label: tt("Today") }, { value: "week", label: tt("This week") }, { value: "month", label: tt("This month") }]} />
       {e.loading ? (
         <Skeleton className="mt-4 h-44 rounded-3xl" />
       ) : e.error || !d ? (
-        <ErrorState message={e.error || ""} onRetry={e.reload} />
+        <ErrorState message={tt(e.error ?? "") || ""} onRetry={e.reload} />
       ) : (
         <div className="mt-4 rounded-3xl bg-gradient-to-br from-brand-700 to-brand-900 p-5 text-white shadow-lg">
-          <p className="text-sm text-white/75">Net earnings</p>
+          <p className="text-sm text-white/75">{tt("Net earnings")}</p>
           <p className="text-4xl font-extrabold" data-testid="net-earnings">{money(d.net_earnings)}</p>
           <p className="text-xs text-white/60">
             {dateOnly(d.start)} – {dateOnly(d.end)}
           </p>
           <div className="mt-4 grid grid-cols-3 gap-2 text-sm">
             <div className="rounded-2xl bg-white/10 p-3">
-              <p className="text-white/70">Trips</p>
+              <p className="text-white/70">{tt("Trips")}</p>
               <p className="text-lg font-bold">{d.trips}</p>
             </div>
             <div className="rounded-2xl bg-white/10 p-3">
-              <p className="text-white/70">Bonuses</p>
+              <p className="text-white/70">{tt("Bonuses")}</p>
               <p className="text-lg font-bold text-gold-300">{money(d.bonuses)}</p>
             </div>
             <div className="rounded-2xl bg-white/10 p-3">
-              <p className="text-white/70">Rydnow fee{d.commission_rate ? ` (${asPct(d.commission_rate)})` : ""}</p>
+              <p className="text-white/70">{tt("Rydnow fee")}{d.commission_rate ? ` (${asPct(d.commission_rate)})` : ""}</p>
               <p className="text-lg font-bold">{money(d.commission)}</p>
             </div>
           </div>
-          <p className="mt-3 text-xs text-white/60">Fares collected {money(d.gross_earnings)}. Rydnow charges the same {d.commission_rate ? asPct(d.commission_rate) : "fee"} on every trip, whether the customer pays cash, card, Mobile Money or wallet.</p>
+          <p className="mt-3 text-xs text-white/60">{tt("Fares collected {money}. Rydnow charges the same", { money: money(d.gross_earnings) })}{" "}{d.commission_rate ? asPct(d.commission_rate) : "fee"}{" "}{tt("on every trip, whether the customer pays cash, card, Mobile Money or wallet.")}</p>
         </div>
       )}
 
-      <Section title="Weekly goal" className="mt-6" action={<Button size="sm" variant="ghost" onClick={() => setGoalOpen(true)}>{weekGoal ? "Change" : "Set goal"}</Button>}>
+      <Section title={tt("Weekly goal")} className="mt-6" action={<Button size="sm" variant="ghost" onClick={() => setGoalOpen(true)}>{weekGoal ? tt("Change") : tt("Set goal")}</Button>}>
         {goals.loading ? (
           <Skeleton className="h-24" />
         ) : weekGoal ? (
@@ -88,28 +90,25 @@ export default function Earnings() {
             <div className="flex items-center gap-3">
               <Target className="h-8 w-8 text-gold-600" />
               <div className="flex-1">
-                <p className="font-bold">
-                  {weekGoal.trips_done}/{weekGoal.target_trips} trips · {money(weekGoal.earnings_done)}/{money(weekGoal.target_earnings)}
-                </p>
-                <p className="text-xs text-muted">Ends {dateOnly(weekGoal.period_end)}</p>
+                <p className="font-bold">{tt("{trips_done}/{target_trips} trips · {money}/{money2}", { trips_done: weekGoal.trips_done, target_trips: weekGoal.target_trips, money: money(weekGoal.earnings_done), money2: money(weekGoal.target_earnings) })}</p>
+                <p className="text-xs text-muted">{tt("Ends {dateOnly}", { dateOnly: dateOnly(weekGoal.period_end) })}</p>
               </div>
-              {weekGoal.reached_at && <Badge tone="green">Reached!</Badge>}
+              {weekGoal.reached_at && <Badge tone="green">{tt("Reached!")}</Badge>}
             </div>
             <div className="mt-3 h-3 overflow-hidden rounded-full bg-surface" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
               <div className="h-full rounded-full bg-gradient-to-r from-gold-400 to-gold-500" style={{ width: `${pct}%` }} />
             </div>
             {pct >= 50 && !weekGoal.reached_at && (
               <p className="mt-2 flex items-center gap-1 text-sm font-semibold text-gold-700">
-                <Flame className="h-4 w-4" /> You&apos;re on a roll — keep going!
-              </p>
+                <Flame className="h-4 w-4" />{" "}{tt("You're on a roll — keep going!")}</p>
             )}
           </Card>
         ) : (
-          <Card className="text-sm text-muted">Set a weekly target and we&apos;ll track it for you.</Card>
+          <Card className="text-sm text-muted">{tt("Set a weekly target and we'll track it for you.")}</Card>
         )}
       </Section>
 
-      <Section title="Your level" className="mt-6">
+      <Section title={tt("Your level")} className="mt-6">
         {tier.loading ? (
           <Skeleton className="h-24" />
         ) : t ? (
@@ -117,25 +116,21 @@ export default function Earnings() {
             <div className="flex items-center gap-3">
               <Award className="h-9 w-9 text-gold-500" />
               <div className="flex-1">
-                <p className="text-lg font-extrabold capitalize">{t.rules.find((r) => r.code === t.current)?.label ?? t.current}</p>
-                <p className="text-xs text-muted">
-                  {t.progress.completed_trips} trips · ★ {t.progress.rating_average?.toFixed?.(1) ?? t.progress.rating_average} · {Math.round(t.progress.acceptance_rate)}% acceptance
-                </p>
+                <p className="text-lg font-extrabold capitalize">{tt(t.rules.find((r) => r.code === t.current)?.label ?? "") ?? t.current}</p>
+                <p className="text-xs text-muted">{tt("{completed_trips} trips · ★", { completed_trips: t.progress.completed_trips })}{" "}{t.progress.rating_average?.toFixed?.(1) ?? t.progress.rating_average}{" "}{tt("· {round}% acceptance", { round: Math.round(t.progress.acceptance_rate) })}</p>
               </div>
             </div>
             {nextRule && (
-              <p className="mt-3 rounded-xl bg-surface p-3 text-sm">
-                Next: <b>{nextRule.label}</b> at {nextRule.min_trips} trips, ★{nextRule.min_rating}+ and {asPct(nextRule.min_acceptance)} acceptance. Higher levels get job offers first.
-              </p>
+              <p className="mt-3 rounded-xl bg-surface p-3 text-sm">{tt("Next:")}{" "}<b>{tt(nextRule.label)}</b>{" "}{tt("at {min_trips} trips, ★{min_rating}+ and {asPct} acceptance. Higher levels get job offers first.", { min_trips: nextRule.min_trips, min_rating: nextRule.min_rating, asPct: asPct(nextRule.min_acceptance) })}</p>
             )}
-            {t.note && <p className="mt-2 text-xs text-muted">{t.note}</p>}
+            {t.note && <p className="mt-2 text-xs text-muted">{tt(t.note)}</p>}
           </Card>
         ) : null}
       </Section>
 
-      <Section title="Statements" className="mt-6">
+      <Section title={tt("Statements")} className="mt-6">
         <Card className="space-y-3">
-          <Field label="Month" htmlFor="ym">
+          <Field label={tt("Month")} htmlFor="ym">
             <Select id="ym" value={ym} onChange={(e) => setYm(e.target.value)}>
               {Array.from({ length: 12 }).map((_, i) => {
                 const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -150,33 +145,27 @@ export default function Earnings() {
           </Field>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="secondary" onClick={() => void download("csv")} loading={dl === "csv"}>
-              <Download className="h-4 w-4" /> CSV
-            </Button>
+              <Download className="h-4 w-4" />{" "}{tt("CSV")}</Button>
             <Button variant="secondary" onClick={() => void download("pdf")} loading={dl === "pdf"}>
-              <Download className="h-4 w-4" /> PDF
-            </Button>
+              <Download className="h-4 w-4" />{" "}{tt("PDF")}</Button>
           </div>
         </Card>
       </Section>
-      <Link href="/rider/ratings" className="mt-4 block text-center text-sm font-semibold text-brand-700">
-        See your ratings →
-      </Link>
+      <Link href="/rider/ratings" className="mt-4 block text-center text-sm font-semibold text-brand-700">{tt("See your ratings →")}</Link>
 
       <Sheet
         open={goalOpen}
         onClose={() => setGoalOpen(false)}
-        title="Weekly goal"
+        title={tt("Weekly goal")}
         footer={
-          <Button block size="lg" loading={busy === "goal"} onClick={() => void run("goal", () => api.rider.setGoal({ period: "week", target_trips: Number(gTrips) || 0, target_earnings: gAmount || "0" }), "Goal saved").then((r) => r && (setGoalOpen(false), goals.reload()))}>
-            Save goal
-          </Button>
+          <Button block size="lg" loading={busy === "goal"} onClick={() => void run("goal", () => api.rider.setGoal({ period: "week", target_trips: Number(gTrips) || 0, target_earnings: gAmount || "0" }), tt("Goal saved")).then((r) => r && (setGoalOpen(false), goals.reload()))}>{tt("Save goal")}</Button>
         }
       >
         <div className="grid grid-cols-2 gap-3 pb-2">
-          <Field label="Trips" htmlFor="gt">
+          <Field label={tt("Trips")} htmlFor="gt">
             <Input id="gt" inputMode="numeric" value={gTrips} onChange={(e) => setGTrips(e.target.value.replace(/\D/g, ""))} />
           </Field>
-          <Field label="Earnings (GH₵)" htmlFor="ga">
+          <Field label={tt("Earnings (GH₵)")} htmlFor="ga">
             <Input id="ga" inputMode="decimal" value={gAmount} onChange={(e) => setGAmount(e.target.value.replace(/[^\d.]/g, ""))} />
           </Field>
         </div>

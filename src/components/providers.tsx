@@ -5,7 +5,7 @@ import { CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, DEMO_MODE, errorMessage, onUnauthorized, tokens } from "@/lib/api";
-import { I18nProvider } from "@/lib/i18n";
+import { I18nProvider, useT } from "@/lib/i18n";
 import type { AppConfig, Me, Role } from "@/lib/types";
 import { Button, Sheet, Textarea } from "./ui";
 
@@ -14,6 +14,7 @@ type Toast = { id: number; kind: "success" | "error" | "info"; text: string };
 const ToastCtx = createContext<(kind: Toast["kind"], text: string) => void>(() => {});
 export const useToast = () => useContext(ToastCtx);
 function ToastHost({ children }: { children: ReactNode }) {
+  const { t: tt } = useT();
   const [items, setItems] = useState<Toast[]>([]);
   const push = useCallback((kind: Toast["kind"], text: string) => {
     const id = Date.now() + Math.random();
@@ -27,8 +28,8 @@ function ToastHost({ children }: { children: ReactNode }) {
         {items.map((t) => (
           <div key={t.id} role={t.kind === "error" ? "alert" : "status"} data-toast={t.kind} className={clsx(t.kind === "error" ? "calm-in" : "slide-up", "pointer-events-auto flex items-start gap-2.5 rounded-2xl bg-brand-900 px-4 py-3 text-sm text-white shadow-xl")}>
             {t.kind === "success" ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" /> : t.kind === "error" ? <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-300" /> : <Info className="mt-0.5 h-5 w-5 shrink-0 text-gold-300" />}
-            <span className="flex-1">{t.text}</span>
-            <button aria-label="Dismiss" onClick={() => setItems((x) => x.filter((y) => y.id !== t.id))} className="text-white/70 hover:text-white">
+            <span className="flex-1">{tt(t.text)}</span>
+            <button aria-label={tt("Dismiss")} onClick={() => setItems((x) => x.filter((y) => y.id !== t.id))} className="text-white/70 hover:text-white">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -43,6 +44,7 @@ type ConfirmOpts = { title: string; body?: ReactNode; confirmLabel?: string; dan
 const ConfirmCtx = createContext<(o: ConfirmOpts) => Promise<{ ok: boolean; reason: string }>>(async () => ({ ok: false, reason: "" }));
 export const useConfirm = () => useContext(ConfirmCtx);
 function ConfirmHost({ children }: { children: ReactNode }) {
+  const { t } = useT();
   const [opts, setOpts] = useState<ConfirmOpts | null>(null);
   const [reason, setReason] = useState("");
   const resolver = useRef<(v: { ok: boolean; reason: string }) => void>(() => {});
@@ -64,14 +66,12 @@ function ConfirmHost({ children }: { children: ReactNode }) {
       <Sheet
         open={!!opts}
         onClose={() => close(false)}
-        title={opts?.title}
+        title={t(opts?.title ?? "")}
         footer={
           <div className="flex gap-2">
-            <Button variant="secondary" block onClick={() => close(false)}>
-              Go back
-            </Button>
+            <Button variant="secondary" block onClick={() => close(false)}>{t("Go back")}</Button>
             <Button variant={opts?.danger ? "danger" : "primary"} block disabled={!!opts?.reason?.required && !reason.trim()} onClick={() => close(true)}>
-              {opts?.confirmLabel ?? "Confirm"}
+              {t(opts?.confirmLabel ?? "") ?? t("Confirm")}
             </Button>
           </div>
         }
@@ -80,8 +80,8 @@ function ConfirmHost({ children }: { children: ReactNode }) {
           {opts?.body}
           {opts?.reason && (
             <label className="block space-y-1.5">
-              <span className="text-sm font-semibold">{opts.reason.label}</span>
-              <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={opts.reason.placeholder} />
+              <span className="text-sm font-semibold">{t(opts.reason.label)}</span>
+              <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t(opts.reason.placeholder ?? "")} />
             </label>
           )}
         </div>
@@ -255,10 +255,9 @@ export function Providers({ children }: { children: ReactNode }) {
 }
 
 function DemoBanner() {
+  const { t } = useT();
   return (
-    <div role="note" className="relative z-[2500] bg-gold-400 px-3 py-1.5 text-center text-xs font-bold text-brand-900">
-      Demo data — sample screens, not real bookings or money. Code 123456 signs in.
-    </div>
+    <div role="note" className="relative z-[2500] bg-gold-400 px-3 py-1.5 text-center text-xs font-bold text-brand-900">{t("Demo data — sample screens, not real bookings or money. Code 123456 signs in.")}</div>
   );
 }
 

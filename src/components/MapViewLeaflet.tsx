@@ -6,6 +6,8 @@ import { LocateFixed } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { Circle, CircleMarker, MapContainer, Marker, Polyline, TileLayer, useMap, useMapEvents } from "react-leaflet";
 
+import { useT } from "@/lib/i18n";
+import { tr } from "@/lib/translate";
 const LOCATE_EVENT = "rn-map-locate"; // same as MapView.LOCATE_EVENT
 export const ACCRA: [number, number] = [5.6037, -0.187];
 type LL = { lat: number; lng: number };
@@ -19,7 +21,7 @@ function pin(color: string, label: string) {
     className: "",
     iconSize: [34, 44],
     iconAnchor: [17, 42],
-    html: `<div aria-label="${label}" style="position:relative;width:34px;height:44px;filter:drop-shadow(0 6px 8px rgba(11,30,91,.35))">
+    html: `<div aria-label="${tr(label)}" style="position:relative;width:34px;height:44px;filter:drop-shadow(0 6px 8px rgba(11,30,91,.35))">
       <svg viewBox="0 0 24 32" width="34" height="44"><path d="M12 0C5.4 0 0 5.3 0 11.9 0 20.8 12 32 12 32s12-11.2 12-20.1C24 5.3 18.6 0 12 0z" fill="${color}"/><circle cx="12" cy="12" r="4.6" fill="#fff"/></svg></div>`,
   });
 }
@@ -29,7 +31,7 @@ function stopIcon(n: number, done: boolean) {
     className: "",
     iconSize: [30, 30],
     iconAnchor: [15, 15],
-    html: `<div aria-label="Stop ${n}" style="width:30px;height:30px;border-radius:999px;background:${done ? "#16a34a" : "#fff"};border:3px solid ${done ? "#16a34a" : "#0B1E5B"};color:${done ? "#fff" : "#0B1E5B"};display:flex;align-items:center;justify-content:center;font:800 13px/1 Inter,system-ui,sans-serif;box-shadow:0 4px 10px rgba(11,30,91,.35)">${done ? "✓" : n}</div>`,
+    html: `<div aria-label="${tr("Stop {n}", { n })}" style="width:30px;height:30px;border-radius:999px;background:${done ? "#16a34a" : "#fff"};border:3px solid ${done ? "#16a34a" : "#0B1E5B"};color:${done ? "#fff" : "#0B1E5B"};display:flex;align-items:center;justify-content:center;font:800 13px/1 Inter,system-ui,sans-serif;box-shadow:0 4px 10px rgba(11,30,91,.35)">${done ? "✓" : n}</div>`,
   });
 }
 const DROPOFF = pin("#F5B000", "Drop-off");
@@ -97,12 +99,13 @@ function ExternalLocate({ me }: { me?: LL | null }) {
 }
 
 function LocateButton({ me }: { me?: LL | null }) {
+  const { t } = useT();
   const map = useMap();
   if (!me) return null;
   return (
     <button
       type="button"
-      aria-label="Centre on my location"
+      aria-label={t("Centre on my location")}
       onClick={() => map.setView([me.lat, me.lng], 16, { animate: true })}
       className="absolute bottom-4 right-3 z-[500] flex h-12 w-12 items-center justify-center rounded-full bg-white text-brand-700 shadow-lg ring-1 ring-line"
     >
@@ -143,13 +146,14 @@ function nearbyIcon(heading?: number) {
     className: "",
     iconSize: [34, 34],
     iconAnchor: [17, 17],
-    html: `<div aria-label="Nearby rider" style="width:34px;height:34px;border-radius:999px;background:#0B1E5B;border:2.5px solid #FFC83D;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(11,30,91,.4);transform:rotate(${heading ?? 0}deg)">
+    html: `<div aria-label="${tr("Nearby rider")}" style="width:34px;height:34px;border-radius:999px;background:#0B1E5B;border:2.5px solid #FFC83D;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(11,30,91,.4);transform:rotate(${heading ?? 0}deg)">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#FFC83D" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(-90deg)"><circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M15 5h3l2.5 6M5.5 17 9 10.5h6l3.5 6.5M12 10.5 10.5 6H8"/></svg>
     </div>`,
   });
 }
 
 export default function MapViewLeaflet({ height = 280, pickup: rawPickup, dropoff: rawDropoff, disposal: rawDisposal, stops: rawStops, rider, me, heat, picker, fit = true, className = "", interactive = true, nearby, locateButton = true }: MapProps) {
+  const { t } = useT();
   const pickup = ok(rawPickup);
   const dropoff = ok(rawDropoff);
   const disposal = ok(rawDisposal);
@@ -177,7 +181,7 @@ export default function MapViewLeaflet({ height = 280, pickup: rawPickup, dropof
     <div className={`relative isolate overflow-hidden ${className}`} style={{ height }}>
       <MapContainer center={[start.lat, start.lng]} zoom={14} maxZoom={CUSTOM_TILES ? 19 : 16} zoomControl={false} scrollWheelZoom={interactive} dragging={interactive} touchZoom={interactive} doubleClickZoom={interactive} style={{ height: "100%", width: "100%" }} attributionControl>
         {CUSTOM_TILES ? (
-          <TileLayer url={CUSTOM_TILES} attribution={process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION || "&copy; OpenStreetMap contributors"} maxZoom={19} />
+          <TileLayer url={CUSTOM_TILES} attribution={process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION || t("&copy; OpenStreetMap contributors")} maxZoom={19} />
         ) : (
           <>
             <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" attribution="Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" maxZoom={16} />
@@ -210,7 +214,7 @@ export default function MapViewLeaflet({ height = 280, pickup: rawPickup, dropof
       </MapContainer>
       {picker && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 z-[600] -translate-x-1/2 -translate-y-full" aria-hidden>
-          <div className="mb-1 whitespace-nowrap rounded-full bg-brand-900 px-3 py-1 text-xs font-bold text-white shadow">{picker.label ?? "Move the map to set the pin"}</div>
+          <div className="mb-1 whitespace-nowrap rounded-full bg-brand-900 px-3 py-1 text-xs font-bold text-white shadow">{t(picker.label ?? "") ?? t("Move the map to set the pin")}</div>
           <svg viewBox="0 0 24 32" width="40" height="52" className="mx-auto drop-shadow-lg">
             <path d="M12 0C5.4 0 0 5.3 0 11.9 0 20.8 12 32 12 32s12-11.2 12-20.1C24 5.3 18.6 0 12 0z" fill="#1739A8" />
             <circle cx="12" cy="12" r="4.6" fill="#FFC83D" />

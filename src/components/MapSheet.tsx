@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useT } from "@/lib/i18n";
 /**
  * Uber-style live-trip layout for phones: the map fills the screen under the top bar and the trip
  * details sit in a bottom sheet that can be dragged (or tapped) between "peek" and "expanded".
  * On large screens it falls back to the normal stacked layout.
  */
 export function MapSheet({ map, children, peek = 300 }: { map: (paddingBottom: number) => ReactNode; children: ReactNode; peek?: number }) {
+  const { t } = useT();
   const wrap = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [area, setArea] = useState(560);
@@ -58,7 +60,7 @@ export function MapSheet({ map, children, peek = 300 }: { map: (paddingBottom: n
         <div className="absolute inset-0">{map(peekH)}</div>
         <section
           ref={sheet}
-          aria-label="Trip details"
+          aria-label={t("Trip details")}
           className="absolute inset-x-0 bottom-0 z-20 flex flex-col rounded-t-[28px] bg-surface shadow-[0_-8px_30px_rgba(11,30,91,.16)]"
           style={{ height: fullH, transform: `translateY(${offset}px)`, transition: drag == null ? "transform .28s cubic-bezier(.2,.8,.2,1)" : "none" }}
         >
@@ -66,7 +68,7 @@ export function MapSheet({ map, children, peek = 300 }: { map: (paddingBottom: n
             role="button"
             tabIndex={0}
             aria-expanded={expanded}
-            aria-label={expanded ? "Collapse trip details" : "Expand trip details"}
+            aria-label={expanded ? t("Collapse trip details") : t("Expand trip details")}
             onPointerDown={onDown}
             onPointerMove={onMove}
             onPointerUp={onUp}

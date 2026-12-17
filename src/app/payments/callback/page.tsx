@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/translate";
 import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -9,7 +10,9 @@ import { api, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { PaymentIntent } from "@/lib/types";
 
+import { useT } from "@/lib/i18n";
 function CallbackInner() {
+  const { t } = useT();
   const sp = useSearchParams();
   const ref = sp.get("reference") || sp.get("trxref") || "";
   const booking = sp.get("booking");
@@ -21,7 +24,7 @@ function CallbackInner() {
     if (!ref) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setState("failed");
-      setErr("No payment reference was returned.");
+      setErr(tr("No payment reference was returned."));
       return;
     }
     let tries = 0;
@@ -55,13 +58,11 @@ function CallbackInner() {
       <div className="mt-10">
         {state === "checking" ? <Loader2 className="h-16 w-16 animate-spin text-brand-700" /> : state === "ok" ? <CheckCircle2 className="h-16 w-16 text-emerald-600" /> : state === "pending" ? <Loader2 className="h-16 w-16 text-gold-500" /> : <XCircle className="h-16 w-16 text-red-600" />}
       </div>
-      <h1 className="mt-4 text-2xl font-extrabold text-brand-900">{state === "checking" ? "Confirming your payment…" : state === "ok" ? "Payment successful" : state === "pending" ? "Payment is processing" : "Payment didn't go through"}</h1>
-      <p className="mt-2 text-muted">{state === "ok" ? `${money(intent?.total_charged || intent?.amount)} paid. Thank you!` : state === "pending" ? "We'll update your account as soon as the bank confirms." : state === "failed" ? err || "No money was taken. Please try again." : "This takes a few seconds."}</p>
-      {ref && <p className="mt-1 text-xs text-muted">Ref {ref}</p>}
+      <h1 className="mt-4 text-2xl font-extrabold text-brand-900">{state === "checking" ? t("Confirming your payment…") : state === "ok" ? t("Payment successful") : state === "pending" ? t("Payment is processing") : t("Payment didn't go through")}</h1>
+      <p className="mt-2 text-muted">{state === "ok" ? t("{money} paid. Thank you!", { money: money(intent?.total_charged || intent?.amount) }) : state === "pending" ? t("We'll update your account as soon as the bank confirms.") : state === "failed" ? t(err) || t("No money was taken. Please try again.") : t("This takes a few seconds.")}</p>
+      {ref && <p className="mt-1 text-xs text-muted">{t("Ref {ref}", { ref: ref })}</p>}
       {state !== "checking" && (
-        <Link href={back} className="mt-8 flex h-12 items-center rounded-2xl bg-brand-700 px-6 font-semibold text-white">
-          Continue
-        </Link>
+        <Link href={back} className="mt-8 flex h-12 items-center rounded-2xl bg-brand-700 px-6 font-semibold text-white">{t("Continue")}</Link>
       )}
     </main>
   );

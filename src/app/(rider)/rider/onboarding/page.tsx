@@ -13,6 +13,8 @@ import { documentsReadyForReview, isStepDone, serviceTripReason, uploadDocumentG
 import { ACTION_HREF } from "@/lib/rider";
 import type { Onboarding, OnboardingDocument, OnboardingService, OnboardingStep } from "@/lib/types";
 
+import { useT } from "@/lib/i18n";
+import { tr } from "@/lib/translate";
 const TONE: Record<string, "green" | "gold" | "red" | "grey" | "blue"> = {
   approved: "green",
   verified: "green",
@@ -43,12 +45,12 @@ function stepStatus(st: OnboardingStep): string {
 function labelFor(status: string): string {
   if (status === "approved" || status === "verified") return "Approved";
   if (status === "pending") return "Pending";
-  if (status === "under_review") return "Under review";
+  if (status === "under_review") return tr("Under review");
   if (status === "rejected") return "Rejected";
   if (status === "expired") return "Expired";
   if (status === "suspended") return "Suspended";
-  if (status === "not_applied") return "Not applied";
-  if (status === "not_started" || status === "missing") return "Not started";
+  if (status === "not_applied") return tr("Not applied");
+  if (status === "not_started" || status === "missing") return tr("Not started");
   return status.replace(/_/g, " ");
 }
 
@@ -65,6 +67,7 @@ export default function Onboarding() {
 }
 
 function OnboardingInner() {
+  const { t } = useT();
   const params = useSearchParams();
   const step = params.get("step");
   const serviceFilter = params.get("service");
@@ -77,11 +80,11 @@ function OnboardingInner() {
 
   return (
     <div>
-      <TopBar title={stepTitle(step)} back={step ? "/rider/onboarding" : "/rider"} />
+      <TopBar title={t(stepTitle(step))} back={step ? "/rider/onboarding" : "/rider"} />
       {loading ? (
         <Skeleton className="h-40 rounded-3xl" />
       ) : error || !ob ? (
-        <ErrorState message={error || "We couldn't load your checklist."} onRetry={() => { onboard.reload(); status.reload(); }} />
+        <ErrorState message={t(error ?? "") || t("We couldn't load your checklist.")} onRetry={() => { onboard.reload(); status.reload(); }} />
       ) : step === "documents" ? (
         <DocumentsScreen ob={ob} serviceFilter={serviceFilter} loadError={onboard.error} onRetry={() => { onboard.reload(); status.reload(); }} onChanged={() => { onboard.reload(); status.reload(); }} />
       ) : step === "verified" ? (
@@ -96,13 +99,14 @@ function OnboardingInner() {
 }
 
 function stepTitle(step: string | null) {
-  if (step === "documents") return "Upload your documents";
-  if (step === "verified") return "Get verified";
-  if (step === "service") return "Get approved for a service";
-  return "Get ready to ride";
+  if (step === "documents") return tr("Upload your documents");
+  if (step === "verified") return tr("Get verified");
+  if (step === "service") return tr("Get approved for a service");
+  return tr("Get ready to ride");
 }
 
 function Checklist({ ob, verification, rejection, onChanged }: { ob: Onboarding; verification?: string; rejection?: string; onChanged: () => void }) {
+  const { t } = useT();
   const vKey = verification || ob.steps.find((s) => s.key === "verified")?.verification_status || "pending";
   const v = VERIFY[vKey] ?? { label: vKey, tone: "grey" as const, body: "" };
   const percent = Number.isFinite(ob.percent) ? ob.percent : Math.round((ob.steps.filter(isStepDone).length / Math.max(1, ob.steps.length)) * 100);
@@ -113,22 +117,22 @@ function Checklist({ ob, verification, rejection, onChanged }: { ob: Onboarding;
         <div className="flex items-center gap-3">
           <ShieldCheck className="h-9 w-9 text-brand-700" />
           <div className="flex-1">
-            <p className="text-xs font-semibold uppercase text-muted">Account status</p>
-            <p className="text-lg font-extrabold" data-testid="verification-status">{v.label}</p>
+            <p className="text-xs font-semibold uppercase text-muted">{t("Account status")}</p>
+            <p className="text-lg font-extrabold" data-testid="verification-status">{t(v.label)}</p>
           </div>
           <Badge tone={v.tone}>{percent}%</Badge>
         </div>
-        <p className="mt-2 text-sm text-muted">{v.body}</p>
+        <p className="mt-2 text-sm text-muted">{t(v.body)}</p>
         {(rejection || ob.steps.find((s) => s.key === "verified")?.reason) && vKey === "rejected" && (
-          <Notice tone="red" className="mt-3">{rejection || ob.steps.find((s) => s.key === "verified")?.reason}</Notice>
+          <Notice tone="red" className="mt-3">{t(rejection ?? "") || t(ob.steps.find((s) => s.key === "verified")?.reason ?? "")}</Notice>
         )}
         <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full rounded-full bg-gradient-to-r from-brand-600 to-gold-400" style={{ width: `${percent}%` }} />
         </div>
-        <p className="mt-2 text-xs text-muted">{ob.completed} of {ob.total} steps approved</p>
+        <p className="mt-2 text-xs text-muted">{t("{completed} of {total} steps approved", { completed: ob.completed, total: ob.total })}</p>
       </Card>
 
-      <Section title="Your checklist" className="mt-5">
+      <Section title={t("Your checklist")} className="mt-5">
         <ol className="divide-y divide-line rounded-2xl bg-white ring-1 ring-line">
           {ob.steps.map((st, i) => {
             const href = ACTION_HREF[st.action] || "/rider/onboarding";
@@ -139,10 +143,10 @@ function Checklist({ ob, verification, rejection, onChanged }: { ob: Onboarding;
                 <Link href={href} className="flex min-h-14 items-center gap-3 px-4 py-2">
                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${done ? "bg-emerald-600 text-white" : "bg-surface text-muted ring-1 ring-line"}`}>{done ? <Check className="h-4 w-4" /> : <span className="text-sm font-bold">{i + 1}</span>}</span>
                   <span className="min-w-0 flex-1">
-                    <span className={`block font-semibold ${done ? "text-muted" : ""}`}>{st.title}</span>
-                    {!done && <span className={`block text-xs ${status === "rejected" ? "text-red-700" : "text-muted"}`}>{st.reason || labelFor(status)}</span>}
+                    <span className={`block font-semibold ${done ? "text-muted" : ""}`}>{t(st.title)}</span>
+                    {!done && <span className={`block text-xs ${status === "rejected" ? "text-red-700" : "text-muted"}`}>{t(st.reason) || t(labelFor(status))}</span>}
                   </span>
-                  <Badge tone={TONE[status] ?? "grey"}>{labelFor(status)}</Badge>
+                  <Badge tone={TONE[status] ?? "grey"}>{t(labelFor(status))}</Badge>
                   <ChevronRight className="h-5 w-5 shrink-0 text-muted" />
                 </Link>
               </li>
@@ -157,6 +161,7 @@ function Checklist({ ob, verification, rejection, onChanged }: { ob: Onboarding;
 }
 
 function SubmitReview({ ob, onChanged }: { ob: Onboarding; onChanged: () => void }) {
+  const { t } = useT();
   const { busy, run } = useAction();
   const applied = ob.services.filter((s) => s.qualification_status !== "not_applied").map((s) => ({ service: s.service, status: s.qualification_status }));
   const ready = documentsReadyForReview(ob.services, applied);
@@ -168,16 +173,15 @@ function SubmitReview({ ob, onChanged }: { ob: Onboarding; onChanged: () => void
         variant="gold"
         disabled={!ready}
         loading={busy === "submit"}
-        onClick={() => void run("submit", () => api.rider.submitReview(), "Submitted for review. We'll notify you.").then((r) => r && onChanged())}
-      >
-        Submit for review
-      </Button>
-      {!ready && <p className="mt-2 text-center text-xs text-muted">Upload every required document before you submit. Rejected documents need a new photo or file.</p>}
+        onClick={() => void run("submit", () => api.rider.submitReview(), t("Submitted for review. We'll notify you.")).then((r) => r && onChanged())}
+      >{t("Submit for review")}</Button>
+      {!ready && <p className="mt-2 text-center text-xs text-muted">{t("Upload every required document before you submit. Rejected documents need a new photo or file.")}</p>}
     </div>
   );
 }
 
 function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: { ob: Onboarding; serviceFilter: string | null; loadError: string | null; onRetry: () => void; onChanged: () => void }) {
+  const { t } = useT();
   const toast = useToast();
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -209,13 +213,13 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
       setFile(ready);
     } catch (e) {
       setFile(null);
-      toast("error", e instanceof Error ? e.message : "Could not use that file.");
+      toast("error", e instanceof Error ? e.message : t("Could not use that file."));
     }
   }
 
   async function upload() {
     if (!pending || !file || progress != null) return;
-    if (pending.needs_expiry && !expiry) return toast("error", "Add the expiry date shown on the document.");
+    if (pending.needs_expiry && !expiry) return toast("error", t("Add the expiry date shown on the document."));
     setProgress(0);
     setUploadError(null);
     try {
@@ -223,7 +227,7 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
         { document_type: pending.document_type, file, expiry_date: expiry || undefined, document_number: docNo || undefined },
         (pct) => setProgress(pct),
       );
-      toast("success", `${pending.label} uploaded. It's pending review.`);
+      toast("success", t("{label} uploaded. It's pending review.", { label: t(pending.label) }));
       setPending(null);
       setFile(null);
       docs.reload();
@@ -238,12 +242,12 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
 
   return (
     <>
-      <p className="text-sm text-muted">JPG, PNG, or PDF, up to 5 MB. Large photos are reduced on your phone before they upload. A rejected document can be uploaded again.</p>
-      {!applied && <Notice className="mt-3">You haven't applied for a service yet. These are the documents we need to review your account. You can also choose a service first.</Notice>}
+      <p className="text-sm text-muted">{t("JPG, PNG, or PDF, up to 5 MB. Large photos are reduced on your phone before they upload. A rejected document can be uploaded again.")}</p>
+      {!applied && <Notice className="mt-3">{t("You haven't applied for a service yet. These are the documents we need to review your account. You can also choose a service first.")}</Notice>}
       {(loadError || docs.error) && (
         <Notice tone="red" className="mt-3">
-          {loadError || docs.error}{" "}
-          <button type="button" className="font-bold underline" onClick={() => { docs.reload(); onRetry(); }}>Retry</button>
+          {t(loadError ?? "") || t(docs.error ?? "")}{" "}
+          <button type="button" className="font-bold underline" onClick={() => { docs.reload(); onRetry(); }}>{t("Retry")}</button>
         </Notice>
       )}
       <div className="mt-4 space-y-3">
@@ -252,10 +256,10 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
             <div className="flex items-center gap-3">
               <ServiceIcon value={svc.service} size={42} />
               <div className="flex-1">
-                <p className="font-bold">{svc.name}</p>
-                <p className="text-xs text-muted">{labelFor(svc.qualification_status)}{svc.reason ? ` · ${svc.reason}` : ""}</p>
+                <p className="font-bold">{t(svc.name)}</p>
+                <p className="text-xs text-muted">{t(labelFor(svc.qualification_status))}{svc.reason ? ` · ${svc.reason}` : ""}</p>
               </div>
-              <Badge tone={TONE[svc.status] ?? "grey"}>{labelFor(svc.qualification_status)}</Badge>
+              <Badge tone={TONE[svc.status] ?? "grey"}>{t(labelFor(svc.qualification_status))}</Badge>
             </div>
             <ul className="mt-3 space-y-2">
               {svc.documents.map((d) => (
@@ -272,15 +276,15 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
       <Sheet
         open={!!pending}
         onClose={() => progress == null && setPending(null)}
-        title={pending ? (canReplace(pending.status) && pending.status !== "not_started" && pending.status !== "missing" ? `Upload ${pending.label} again` : `Upload ${pending.label}`) : "Upload"}
-        footer={<Button block size="lg" loading={progress != null} disabled={!file} onClick={() => void upload()}>Upload</Button>}
+        title={pending ? (canReplace(pending.status) && pending.status !== "not_started" && pending.status !== "missing" ? t("Upload {label} again", { label: t(pending.label) }) : t("Upload {label}", { label: t(pending.label) })) : t("Upload")}
+        footer={<Button block size="lg" loading={progress != null} disabled={!file} onClick={() => void upload()}>{t("Upload")}</Button>}
       >
         <div className="space-y-3 pb-2">
-          {pending?.reason && <Notice tone="red">{pending.reason}</Notice>}
+          {pending?.reason && <Notice tone="red">{t(pending.reason)}</Notice>}
           {uploadError && (
             <Notice tone="red">
-              {uploadError}{" "}
-              <button type="button" className="font-bold underline" onClick={() => void upload()}>Retry</button>
+              {t(uploadError)}{" "}
+              <button type="button" className="font-bold underline" onClick={() => void upload()}>{t("Retry")}</button>
             </Notice>
           )}
           <div className="grid grid-cols-2 gap-2">
@@ -290,26 +294,24 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
               input.setAttribute("capture", pending?.document_type === "selfie" ? "user" : "environment");
               input.click();
             }} disabled={progress != null}>
-              <Camera className="h-4 w-4" /> Camera
-            </Button>
+              <Camera className="h-4 w-4" />{" "}{t("Camera")}</Button>
             <Button type="button" variant="secondary" onClick={() => fileRef.current?.click()} disabled={progress != null}>
-              <FileUp className="h-4 w-4" /> Choose file
-            </Button>
+              <FileUp className="h-4 w-4" />{" "}{t("Choose file")}</Button>
           </div>
-          {file && <Notice>{file.name} · {Math.max(1, Math.round(file.size / 1024))} KB</Notice>}
+          {file && <Notice>{t("{name} · {max} KB", { name: file.name, max: Math.max(1, Math.round(file.size / 1024)) })}</Notice>}
           {progress != null && (
             <div>
               <div className="h-2.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
                 <div className="h-full rounded-full bg-brand-600" style={{ width: `${progress}%` }} />
               </div>
-              <p className="mt-1 text-xs text-muted">Uploading… {progress}%</p>
+              <p className="mt-1 text-xs text-muted">{t("Uploading… {progress}%", { progress: progress })}</p>
             </div>
           )}
-          <Field label="Document number (optional)" htmlFor="dn">
+          <Field label={t("Document number (optional)")} htmlFor="dn">
             <Input id="dn" value={docNo} onChange={(e) => setDocNo(e.target.value)} />
           </Field>
           {pending?.needs_expiry && (
-            <Field label="Expiry date" htmlFor="ex">
+            <Field label={t("Expiry date")} htmlFor="ex">
               <Input id="ex" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
             </Field>
           )}
@@ -320,24 +322,25 @@ function DocumentsScreen({ ob, serviceFilter, loadError, onRetry, onChanged }: {
 }
 
 function DocumentRow({ doc, onUpload }: { doc: OnboardingDocument; onUpload: () => void }) {
+  const { t } = useT();
   const status = doc.status || "not_started";
   const reason = doc.reason || doc.notes || "";
   return (
     <li className="flex items-center gap-3 rounded-2xl bg-surface p-3">
       {status === "approved" ? <Check className="h-5 w-5 shrink-0 text-emerald-600" /> : <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${status === "rejected" || status === "expired" ? "bg-red-500" : status === "pending" ? "bg-gold-500" : "bg-slate-300"}`} />}
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">{doc.label}</p>
+        <p className="text-sm font-semibold">{t(doc.label)}</p>
         <p className="text-xs text-muted">
-          {labelFor(status)}
-          {doc.expiry_date ? ` · expires ${dateOnly(doc.expiry_date)}` : ""}
+          {t(labelFor(status))}
+          {doc.expiry_date ? t(" · expires {dateOnly}", { dateOnly: dateOnly(doc.expiry_date) }) : ""}
         </p>
-        {reason && status === "rejected" && <p className="text-xs text-red-700">{reason}</p>}
+        {reason && status === "rejected" && <p className="text-xs text-red-700">{t(reason)}</p>}
       </div>
       {status === "pending" ? (
-        <Badge tone="gold">Pending</Badge>
+        <Badge tone="gold">{t("Pending")}</Badge>
       ) : (
         <Button size="sm" variant={canReplace(status) ? "primary" : "secondary"} onClick={onUpload}>
-          {status === "rejected" || status === "expired" ? "Upload again" : status === "approved" ? "Replace" : "Upload"}
+          {status === "rejected" || status === "expired" ? t("Upload again") : status === "approved" ? t("Replace") : t("Upload")}
         </Button>
       )}
     </li>
@@ -345,6 +348,7 @@ function DocumentRow({ doc, onUpload }: { doc: OnboardingDocument; onUpload: () 
 }
 
 function VerifiedScreen({ ob, verification, rejection, onChanged }: { ob: Onboarding; verification?: string; rejection?: string; onChanged: () => void }) {
+  const { t } = useT();
   const step = ob.steps.find((s) => s.key === "verified");
   const vKey = verification || step?.verification_status || "pending";
   const v = VERIFY[vKey] ?? { label: vKey, tone: "grey" as const, body: step?.reason || "" };
@@ -355,38 +359,39 @@ function VerifiedScreen({ ob, verification, rejection, onChanged }: { ob: Onboar
         <div className="flex items-center gap-3">
           <ShieldCheck className="h-9 w-9 text-brand-700" />
           <div>
-            <p className="text-xs font-semibold uppercase text-muted">Verification</p>
-            <p className="text-lg font-extrabold" data-testid="verification-status">{v.label}</p>
+            <p className="text-xs font-semibold uppercase text-muted">{t("Verification")}</p>
+            <p className="text-lg font-extrabold" data-testid="verification-status">{t(v.label)}</p>
           </div>
-          <Badge tone={v.tone} className="ml-auto">{labelFor(stepStatus(step ?? { key: "verified", title: "", status: "not_started", done: false, reason: "", action: "" }))}</Badge>
+          <Badge tone={v.tone} className="ml-auto">{t(labelFor(stepStatus(step ?? { key: "verified", title: "", status: "not_started", done: false, reason: "", action: "" })))}</Badge>
         </div>
-        <p className="mt-2 text-sm text-muted">{step?.reason || v.body}</p>
-        {rejection && <Notice tone="red" className="mt-3">{rejection}</Notice>}
+        <p className="mt-2 text-sm text-muted">{t(step?.reason ?? "") || t(v.body)}</p>
+        {rejection && <Notice tone="red" className="mt-3">{t(rejection)}</Notice>}
       </Card>
-      <Section title="What happens next" className="mt-5">
+      <Section title={t("What happens next")} className="mt-5">
         <Card className="space-y-2 text-sm text-muted">
-          <p>Submit for review once every required document is uploaded. Our team approves your account, then approves each service on its own.</p>
-          <p>You can't go online until the account is verified and at least one service is approved.</p>
+          <p>{t("Submit for review once every required document is uploaded. Our team approves your account, then approves each service on its own.")}</p>
+          <p>{t("You can't go online until the account is verified and at least one service is approved.")}</p>
         </Card>
       </Section>
-      {vKey === "under_review" && <Notice tone="blue" className="mt-4">Submitted for review. We'll notify you when it's decided.</Notice>}
+      {vKey === "under_review" && <Notice tone="blue" className="mt-4">{t("Submitted for review. We'll notify you when it's decided.")}</Notice>}
       {showSubmit && <SubmitReview ob={ob} onChanged={onChanged} />}
     </>
   );
 }
 
 function ServiceScreen({ ob, onChanged }: { ob: Onboarding; onChanged: () => void }) {
+  const { t } = useT();
   const { busy, run } = useAction();
   const anyApproved = ob.services.some((s) => s.qualification_status === "approved");
   return (
     <>
-      {!anyApproved && <Notice tone="gold">You can't go online or receive trips until at least one service is approved.</Notice>}
+      {!anyApproved && <Notice tone="gold">{t("You can't go online or receive trips until at least one service is approved.")}</Notice>}
       {ob.services.length === 0 && (
         <div className="mt-3">
           <Empty
-            title="Services aren't loading yet"
-            body="We couldn't load the list of services you can apply for. Check your connection and try again. If it keeps happening, contact support."
-            action={<Button size="sm" onClick={onChanged}>Try again</Button>}
+            title={t("Services aren't loading yet")}
+            body={t("We couldn't load the list of services you can apply for. Check your connection and try again. If it keeps happening, contact support.")}
+            action={<Button size="sm" onClick={onChanged}>{t("Try again")}</Button>}
           />
         </div>
       )}
@@ -400,6 +405,7 @@ function ServiceScreen({ ob, onChanged }: { ob: Onboarding; onChanged: () => voi
 }
 
 function ServiceCard({ svc, busy, run, onChanged }: { svc: OnboardingService; busy: string | null; run: ReturnType<typeof useAction>["run"]; onChanged: () => void }) {
+  const { t } = useT();
   const reason = serviceTripReason(svc);
   const rejected = svc.qualification_status === "rejected" || svc.qualification_status === "expired" || svc.qualification_status === "suspended";
   return (
@@ -407,28 +413,22 @@ function ServiceCard({ svc, busy, run, onChanged }: { svc: OnboardingService; bu
       <div className="flex items-center gap-3">
         <ServiceIcon value={svc.service} size={42} />
         <div className="flex-1">
-          <p className="font-bold">{svc.name}</p>
-          <p className="text-xs text-muted">{labelFor(svc.qualification_status)}</p>
+          <p className="font-bold">{t(svc.name)}</p>
+          <p className="text-xs text-muted">{t(labelFor(svc.qualification_status))}</p>
         </div>
-        <Badge tone={TONE[svc.qualification_status] ?? TONE[svc.status] ?? "grey"}>{labelFor(svc.qualification_status)}</Badge>
+        <Badge tone={TONE[svc.qualification_status] ?? TONE[svc.status] ?? "grey"}>{t(labelFor(svc.qualification_status))}</Badge>
       </div>
-      {reason && <p className="mt-2 text-sm text-red-700">{reason}</p>}
-      {svc.qualification_status === "approved" && <p className="mt-2 text-sm text-emerald-800">You can receive {svc.name} trips.</p>}
-      {svc.qualification_status === "pending" && <p className="mt-2 text-sm text-muted">Waiting for approval. Approving another service does not approve this one.</p>}
+      {reason && <p className="mt-2 text-sm text-red-700">{t(reason)}</p>}
+      {svc.qualification_status === "approved" && <p className="mt-2 text-sm text-emerald-800">{t("You can receive {name} trips.", { name: svc.name })}</p>}
+      {svc.qualification_status === "pending" && <p className="mt-2 text-sm text-muted">{t("Waiting for approval. Approving another service does not approve this one.")}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {svc.qualification_status === "not_applied" && (
-          <Button size="sm" loading={busy === `apply${svc.service}`} onClick={() => void run(`apply${svc.service}`, () => api.rider.applyService(svc.service), `Applied for ${svc.name}`).then((r) => r && onChanged())}>
-            Apply
-          </Button>
+          <Button size="sm" loading={busy === `apply${svc.service}`} onClick={() => void run(`apply${svc.service}`, () => api.rider.applyService(svc.service), t("Applied for {name}", { name: svc.name })).then((r) => r && onChanged())}>{t("Apply")}</Button>
         )}
         {rejected && svc.qualification_id != null && (
-          <Button size="sm" loading={busy === `re${svc.service}`} onClick={() => void run(`re${svc.service}`, () => api.rider.resubmitService(svc.qualification_id!), "Sent for approval again").then((r) => r && onChanged())}>
-            Submit again
-          </Button>
+          <Button size="sm" loading={busy === `re${svc.service}`} onClick={() => void run(`re${svc.service}`, () => api.rider.resubmitService(svc.qualification_id!), t("Sent for approval again")).then((r) => r && onChanged())}>{t("Submit again")}</Button>
         )}
-        <Link href={`/rider/onboarding?step=documents&service=${svc.service}`} className="inline-flex h-9 items-center rounded-xl bg-surface px-3 text-sm font-semibold ring-1 ring-line">
-          Documents
-        </Link>
+        <Link href={`/rider/onboarding?step=documents&service=${svc.service}`} className="inline-flex h-9 items-center rounded-xl bg-surface px-3 text-sm font-semibold ring-1 ring-line">{t("Documents")}</Link>
       </div>
     </Card>
   );

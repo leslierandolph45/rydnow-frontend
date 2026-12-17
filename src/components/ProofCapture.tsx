@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Notice } from "@/components/ui";
 import { prepareDisposalPhoto, proofGpsError, proofUploadMessage, LOW_ACCURACY_M } from "@/lib/waste";
 
+import { useT } from "@/lib/i18n";
 export type ProofShot = {
   photo: File;
   latitude: number;
@@ -51,6 +52,7 @@ export function ProofCapture({
   testId: string;
   onSubmit: (shot: ProofShot, onProgress: (pct: number) => void) => Promise<void>;
 }) {
+  const { t } = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -132,8 +134,8 @@ export function ProofCapture({
   return (
     <div className="space-y-3" data-testid={testId}>
       <div>
-        <p className="font-bold">{title}</p>
-        <p className="text-sm text-muted">{hint}</p>
+        <p className="font-bold">{t(title)}</p>
+        <p className="text-sm text-muted">{t(hint)}</p>
       </div>
       <input
         ref={inputRef}
@@ -142,7 +144,7 @@ export function ProofCapture({
         capture="environment"
         className="sr-only"
         data-testid={`${testId}-camera`}
-        aria-label={title}
+        aria-label={t(title)}
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
@@ -151,32 +153,27 @@ export function ProofCapture({
       />
       {preview ? (
         // eslint-disable-next-line @next/next/no-img-element -- local camera preview
-        <img src={preview} alt="Photo preview" className="h-48 w-full rounded-2xl object-cover" />
+        <img src={preview} alt={t("Photo preview")} className="h-48 w-full rounded-2xl object-cover" />
       ) : (
         <Button type="button" block size="lg" variant="gold" onClick={() => inputRef.current?.click()}>
-          <Camera className="h-5 w-5" /> Open camera
-        </Button>
+          <Camera className="h-5 w-5" />{" "}{t("Open camera")}</Button>
       )}
       {preview && (
-        <button type="button" onClick={() => inputRef.current?.click()} className="text-sm font-semibold text-brand-700">
-          Take the photo again
-        </button>
+        <button type="button" onClick={() => inputRef.current?.click()} className="text-sm font-semibold text-brand-700">{t("Take the photo again")}</button>
       )}
-      {locating && <p className="text-sm text-muted">Getting your location…</p>}
+      {locating && <p className="text-sm text-muted">{t("Getting your location…")}</p>}
       {fix && (
         <p className="flex items-center gap-2 text-sm text-emerald-800">
-          <MapPin className="h-4 w-4" /> Location attached{fix.accuracy_m != null ? ` · about ${Math.round(fix.accuracy_m)} m` : ""}
+          <MapPin className="h-4 w-4" />{" "}{t("Location attached")}{fix.accuracy_m != null ? t(" · about {round} m", { round: Math.round(fix.accuracy_m) }) : ""}
         </p>
       )}
       {fix && fix.accuracy_m != null && fix.accuracy_m > LOW_ACCURACY_M && (
-        <Notice tone="gold">GPS accuracy is about {Math.round(fix.accuracy_m)} m, which is rough. You can still send the photo. The office may review it.</Notice>
+        <Notice tone="gold">{t("GPS accuracy is about {round} m, which is rough. You can still send the photo. The office may review it.", { round: Math.round(fix.accuracy_m) })}</Notice>
       )}
       {gpsError && (
         <div className="space-y-2" data-testid={`${testId}-gps`}>
-          <Notice tone="red">{gpsError}</Notice>
-          <Button type="button" size="sm" variant="secondary" onClick={() => void locate()} loading={locating}>
-            Try location again
-          </Button>
+          <Notice tone="red">{t(gpsError)}</Notice>
+          <Button type="button" size="sm" variant="secondary" onClick={() => void locate()} loading={locating}>{t("Try location again")}</Button>
         </div>
       )}
       {progress != null && (
@@ -186,15 +183,13 @@ export function ProofCapture({
       )}
       {uploadError && (
         <div className="space-y-2">
-          <Notice tone="red">{uploadError}</Notice>
-          <Button type="button" size="sm" variant="secondary" data-testid={`${testId}-retry`} onClick={() => void send()} loading={busy}>
-            Try again
-          </Button>
+          <Notice tone="red">{t(uploadError)}</Notice>
+          <Button type="button" size="sm" variant="secondary" data-testid={`${testId}-retry`} onClick={() => void send()} loading={busy}>{t("Try again")}</Button>
         </div>
       )}
       {photo && (
         <Button type="button" block size="lg" variant="success" data-testid={`${testId}-submit`} onClick={() => void send()} loading={busy} disabled={!fix || locating}>
-          {submitLabel}
+          {t(submitLabel)}
         </Button>
       )}
     </div>

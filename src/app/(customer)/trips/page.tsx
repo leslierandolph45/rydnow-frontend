@@ -8,7 +8,9 @@ import { Empty, ErrorState, LinkButton, ListSkeleton, Segmented, ServiceIcon, St
 import { api } from "@/lib/api";
 import { dateTime, isActive, money, service } from "@/lib/format";
 
+import { useT } from "@/lib/i18n";
 export default function Trips() {
+  const { t } = useT();
   const q = useQuery(() => api.bookings.list(), [], { pollMs: 20000 });
   const [tab, setTab] = useState<"active" | "past">("active");
   const hasActive = q.data?.some((b) => isActive(b.status) || b.status === "scheduled");
@@ -21,23 +23,23 @@ export default function Trips() {
 
   return (
     <div>
-      <TopBar title="Your trips" back={false} />
+      <TopBar title={t("Your trips")} back={false} />
       <Segmented
-        label="Trips"
+        label={t("Trips")}
         value={effectiveTab}
         onChange={setTab}
         options={[
-          { value: "active", label: "Upcoming & live" },
-          { value: "past", label: "Past" },
+          { value: "active", label: t("Upcoming & live") },
+          { value: "past", label: t("Past") },
         ]}
       />
       <div className="mt-4">
         {q.loading ? (
           <ListSkeleton rows={5} />
         ) : q.error ? (
-          <ErrorState message={q.error} onRetry={q.reload} />
+          <ErrorState message={t(q.error)} onRetry={q.reload} />
         ) : shown.length === 0 ? (
-          <Empty icon={<ReceiptText className="h-8 w-8" />} title={effectiveTab === "active" ? "No trips right now" : "No past trips yet"} body="When you book an okada, parcel or waste pickup it will appear here with its receipt." action={<LinkButton href="/book?service=okada" variant="gold">Book a ride</LinkButton>} />
+          <Empty icon={<ReceiptText className="h-8 w-8" />} title={effectiveTab === "active" ? t("No trips right now") : t("No past trips yet")} body={t("When you book an okada, parcel or waste pickup it will appear here with its receipt.")} action={<LinkButton href="/book?service=okada" variant="gold">{t("Book a ride")}</LinkButton>} />
         ) : (
           <ul className="space-y-2">
             {shown.map((b) => (
@@ -47,7 +49,7 @@ export default function Trips() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{b.service_type === "waste-bin" ? b.pickup.address : b.destination?.address || b.pickup.address}</p>
                     <p className="truncate text-xs text-muted">
-                      {service(b.service_type).short} · {dateTime(b.scheduled_for || b.created_at)} · {b.reference}
+                      {t(service(b.service_type).short)} · {dateTime(b.scheduled_for || b.created_at)} · {b.reference}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1">

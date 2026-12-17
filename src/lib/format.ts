@@ -1,4 +1,5 @@
 import type { BookingStatus, ServiceKey } from "./types";
+import { tr } from "./translate.ts";
 
 const TZ = "Africa/Accra";
 
@@ -26,9 +27,9 @@ export function timeOnly(iso?: string | null) {
 export function relative(iso?: string | null) {
   if (!iso) return "";
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (diff < 60) return "just now";
-  if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} h ago`;
+  if (diff < 60) return tr("just now");
+  if (diff < 3600) return tr("{n} min ago", { n: Math.floor(diff / 60) });
+  if (diff < 86400) return tr("{n} h ago", { n: Math.floor(diff / 3600) });
   return dateOnly(iso);
 }
 
@@ -57,7 +58,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
 export type Tone = "green" | "blue" | "gold" | "red" | "grey";
 export function statusLabel(s: BookingStatus | string, opts: { started?: boolean } = {}) {
   const key = s.toLowerCase();
-  if (key === "arrived" && opts.started) return "On the trip";
+  if (key === "arrived" && opts.started) return tr("On the trip");
   if (key === "collected") return "Collected";
   return STATUS[key]?.label ?? s.replace(/_/g, " ");
 }

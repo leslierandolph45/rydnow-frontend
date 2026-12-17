@@ -16,6 +16,7 @@ type Step = "phone" | "code";
 type SignupRole = "customer" | "rider" | "both";
 
 function OtpBoxes({ value, onChange, onDone, invalid }: { value: string; onChange: (v: string) => void; onDone: (v: string) => void; invalid?: boolean }) {
+  const { t } = useT();
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => ref.current?.focus(), []);
   return (
@@ -25,7 +26,7 @@ function OtpBoxes({ value, onChange, onDone, invalid }: { value: string; onChang
         id="otp"
         inputMode="numeric"
         autoComplete="one-time-code"
-        aria-label="6-digit code"
+        aria-label={t("6-digit code")}
         maxLength={6}
         value={value}
         onChange={(e) => {
@@ -139,7 +140,7 @@ function LoginInner() {
       const openRider = res.role === "rider" || ((role === "rider" || role === "both") && !!res.user.rider_profile);
       const stored = res.role === "rider" || res.role === "customer" ? res.role : openRider ? "rider" : "customer";
       signIn(res.access, res.refresh, stored);
-      toast("success", mode === "register" ? "Welcome to Rydnow!" : "Signed in");
+      toast("success", mode === "register" ? t("Welcome to Rydnow!") : t("Signed in"));
       const dest =
         mode === "register" && openRider && res.user.rider_profile
           ? "/rider/onboarding"
@@ -177,19 +178,19 @@ function LoginInner() {
     <main id="main" className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-8 pt-4">
       <div className="flex items-center gap-2">
         {step === "code" ? (
-          <button onClick={() => setStep("phone")} aria-label="Back" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-white">
+          <button onClick={() => setStep("phone")} aria-label={t("Back")} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-white">
             <ChevronLeft className="h-6 w-6" />
           </button>
         ) : (
-          <Link href="/" aria-label="Back to welcome" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-white">
+          <Link href="/" aria-label={t("Back to welcome")} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-white">
             <ChevronLeft className="h-6 w-6" />
           </Link>
         )}
         <Logo size={30} />
       </div>
 
-      {sp.get("expired") && <Notice className="mt-4">You were signed out. Please sign in again.</Notice>}
-      {sp.get("staff") && <Notice tone="gold" className="mt-4">Staff accounts use the Rydnow admin dashboard, not this app.</Notice>}
+      {sp.get("expired") && <Notice className="mt-4">{t("You were signed out. Please sign in again.")}</Notice>}
+      {sp.get("staff") && <Notice tone="gold" className="mt-4">{t("Staff accounts use the Rydnow admin dashboard, not this app.")}</Notice>}
 
       {step === "phone" ? (
         <form
@@ -199,39 +200,35 @@ function LoginInner() {
             void sendCode();
           }}
         >
-          <h1 className="text-[28px] font-extrabold leading-tight text-brand-900">{mode === "register" ? (role === "rider" ? "Ride with Rydnow" : role === "both" ? "Customer and rider" : "Create your account") : "Welcome back"}</h1>
-          <p className="mt-1 text-muted">{mode === "register" ? (role === "both" ? "Book rides and earn on the same account. It takes less than a minute." : "It takes less than a minute.") : "Sign in with your phone number."}</p>
+          <h1 className="text-[28px] font-extrabold leading-tight text-brand-900">{mode === "register" ? (role === "rider" ? t("Ride with Rydnow") : role === "both" ? t("Customer and rider") : t("Create your account")) : t("Welcome back")}</h1>
+          <p className="mt-1 text-muted">{mode === "register" ? (role === "both" ? t("Book rides and earn on the same account. It takes less than a minute.") : t("It takes less than a minute.")) : t("Sign in with your phone number.")}</p>
           {noAccount && (
-            <Notice tone="gold" className="mt-4">
-              We couldn&apos;t find an account for {prettyPhone(e164)}. Add your name to create one.
-            </Notice>
+            <Notice tone="gold" className="mt-4">{t("We couldn't find an account for {prettyPhone}. Add your name to create one.", { prettyPhone: prettyPhone(e164) })}</Notice>
           )}
           {existingAccount && (
-            <Notice tone="gold" className="mt-4">
-              This number already has an account. Sign in, then open Account and tap Become a rider.
-            </Notice>
+            <Notice tone="gold" className="mt-4">{t("This number already has an account. Sign in, then open Account and tap Become a rider.")}</Notice>
           )}
           <div className="mt-6 space-y-4">
             {mode === "register" ? (
               <Segmented
-                label="I am a"
+                label={t("I am a")}
                 value={role}
                 onChange={setRole}
                 options={[
-                  { value: "customer", label: "Customer" },
-                  { value: "rider", label: "Rider" },
-                  { value: "both", label: "Both" },
+                  { value: "customer", label: t("Customer") },
+                  { value: "rider", label: t("Rider") },
+                  { value: "both", label: t("Both") },
                 ]}
               />
             ) : (
               DEMO_MODE && (
                 <Segmented
-                  label="I am a"
+                  label={t("I am a")}
                   value={role === "both" ? "customer" : role}
                   onChange={setRole}
                   options={[
-                    { value: "customer", label: "Customer" },
-                    { value: "rider", label: "Rider" },
+                    { value: "customer", label: t("Customer") },
+                    { value: "rider", label: t("Rider") },
                   ]}
                 />
               )
@@ -256,10 +253,10 @@ function LoginInner() {
             </Field>
             {mode === "register" && (
               <Field label={t("login.name")} htmlFor="name">
-                <Input id="name" autoComplete="name" aria-invalid={nameInvalid || undefined} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ama Mensah" />
+                <Input id="name" autoComplete="name" aria-invalid={nameInvalid || undefined} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("e.g. Ama Mensah")} />
               </Field>
             )}
-            {err && <Notice tone="red">{err}</Notice>}
+            {err && <Notice tone="red">{t(err)}</Notice>}
           </div>
           <div className="mt-auto space-y-3 pt-8">
             <Button type="submit" variant="gold" size="lg" block loading={busy} disabled={!phone}>
@@ -277,9 +274,9 @@ function LoginInner() {
               }}
               className="h-12 w-full text-[15px] font-semibold text-brand-700"
             >
-              {mode === "login" ? "New to Rydnow? Create an account" : "I already have an account"}
+              {mode === "login" ? t("New to Rydnow? Create an account") : t("I already have an account")}
             </button>
-            <p className="text-center text-xs text-muted">By continuing you agree to Rydnow&apos;s terms and privacy notice. We&apos;ll send one SMS; normal rates may apply.</p>
+            <p className="text-center text-xs text-muted">{t("By continuing you agree to Rydnow's terms and privacy notice. We'll send one SMS; normal rates may apply.")}</p>
           </div>
         </form>
       ) : (
@@ -297,18 +294,16 @@ function LoginInner() {
           <p className="mt-1 text-muted">
             {t("login.codeSent")} <b className="text-ink">{prettyPhone(e164)}</b>
           </p>
-          {DEMO_MODE && <Notice tone="gold" className="mt-4">Demo: the code is 123456.</Notice>}
+          {DEMO_MODE && <Notice tone="gold" className="mt-4">{t("Demo: the code is 123456.")}</Notice>}
           <div className="mt-6">
             <OtpBoxes value={code} onChange={setCode} invalid={codeInvalid} onDone={(v) => void verify(v)} />
           </div>
-          {err && <Notice tone="red" className="mt-4">{err}</Notice>}
+          {err && <Notice tone="red" className="mt-4">{t(err)}</Notice>}
           <div className="mt-4 text-center text-sm">
             {resendIn > 0 ? (
-              <span className="text-muted">Resend code in {resendIn}s</span>
+              <span className="text-muted">{t("Resend code in {resendIn}s", { resendIn: resendIn })}</span>
             ) : (
-              <button type="button" onClick={() => void sendCode()} className="h-11 font-semibold text-brand-700">
-                Resend code
-              </button>
+              <button type="button" onClick={() => void sendCode()} className="h-11 font-semibold text-brand-700">{t("Resend code")}</button>
             )}
           </div>
           <div className="mt-auto pt-8">

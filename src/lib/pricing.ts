@@ -1,3 +1,4 @@
+import { tr } from "./translate.ts";
 // The customer app never prices a trip. These helpers only decide when to ask
 // POST /api/pricing/quote/ and how to show the amounts the server returned.
 import type { PriceQuote, PriceQuoteRequest, PricingService } from "./types.ts";
@@ -154,7 +155,7 @@ export function quoteRows(quote: PriceQuote): QuoteRow[] {
   const stopCount = Number(b.stop_count ?? 0);
   if (stopCount > 0 && stopFee !== "" && Number(stopFee) > 0) {
     const each = b.per_stop_fee ? ` × GH₵${Number(b.per_stop_fee).toFixed(2)}` : "";
-    rows.push({ key: "stops", label: `${stopCount} stop${stopCount === 1 ? "" : "s"}${each}`, amount: stopFee });
+    rows.push({ key: "stops", label: tr(stopCount === 1 ? "{n} stop" : "{n} stops", { n: stopCount }) + each, amount: stopFee });
   }
   return rows;
 }
