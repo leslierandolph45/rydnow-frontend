@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/Logo";
 
-export const PRIVACY_EMAIL = "leslierandolph45@gmail.com";
+export const PRIVACY_EMAIL = "support@rydnow.app";
 
 /** Public legal page shell: no login, no app shell, mobile friendly, Rydnow brand colours. */
 export function LegalPage({

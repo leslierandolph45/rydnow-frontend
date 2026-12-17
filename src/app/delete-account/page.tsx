@@ -36,7 +36,7 @@ export default function DeleteAccountPage() {
           <li>Tell us whether the account is a customer account, a rider account, or both.</li>
         </ol>
         <a
-          href={`mailto:leslierandolph45@gmail.com?subject=${encodeURIComponent(SUBJECT)}`}
+          href={`mailto:support@rydnow.app?subject=${encodeURIComponent(SUBJECT)}`}
           className="mt-2 inline-flex h-12 items-center rounded-2xl bg-brand-700 px-6 font-semibold text-white hover:bg-brand-800"
         >
           Email a deletion request
