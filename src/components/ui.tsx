@@ -306,7 +306,7 @@ export function TopBar({ title, back = true, action, sub }: { title: ReactNode; 
   const { t } = useT();
   const router = useRouter();
   return (
-    <header className="sticky top-0 z-[900] -mx-4 mb-3 flex min-h-14 items-center gap-2 bg-surface/95 px-2 backdrop-blur lg:-mx-8 lg:px-6">
+    <header style={{ paddingTop: "env(safe-area-inset-top)" }} className="sticky top-0 z-[900] -mx-4 mb-3 flex min-h-14 items-center gap-2 bg-surface/95 px-2 backdrop-blur lg:-mx-8 lg:px-6">
       {back ? (
         typeof back === "string" ? (
           <Link href={back} aria-label={t("Back")} className="flex h-11 w-11 items-center justify-center rounded-full text-ink hover:bg-white">

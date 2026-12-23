@@ -27,6 +27,9 @@ export function LegalPage({
             <Link href="/privacy-policy" className="text-white/90 hover:text-gold-300">
               Privacy
             </Link>
+            <Link href="/terms" className="text-white/90 hover:text-gold-300">
+              Terms
+            </Link>
             <Link href="/delete-account" className="text-white/90 hover:text-gold-300">
               Delete account
             </Link>

@@ -4,7 +4,7 @@ import { Bullets, LegalPage, MailLink, Section } from "@/components/legal/LegalP
 
 export const metadata: Metadata = {
   title: "Delete your Rydnow account",
-  description: "How to ask Rydnow to delete your account and associated data.",
+  description: "How to delete your Rydnow account directly in the app or by email.",
 };
 
 const SUBJECT = "Delete my Rydnow account";
@@ -13,18 +13,33 @@ export default function DeleteAccountPage() {
   return (
     <LegalPage
       title="Delete your Rydnow account"
+      updated="23 December 2026"
       intro={
         <p>
-          This page explains how customers and riders can ask Rydnow to delete their account and the personal data linked
-          to it. Rydnow is run by S&amp;L Tech.
+          This page explains how customers and motorbike riders can permanently delete their Rydnow account and the
+          personal data linked to it. Rydnow is run by S&amp;L Tech.
         </p>
       }
     >
-      <Section id="how" title="How to request deletion">
+      <Section id="in-app" title="Option 1: Delete your account in the Rydnow app (immediate)">
+        <p>You can delete your account yourself at any time directly inside the Rydnow app:</p>
+        <ol className="list-decimal space-y-2 pl-5 marker:font-bold marker:text-brand-600">
+          <li>Sign in to your Rydnow account in the app or at rydnow.app.</li>
+          <li>
+            Open <strong>Account</strong> and tap <strong>Delete account</strong> (also available under{" "}
+            <strong>Account &rarr; Profile</strong>).
+          </li>
+          <li>Review the summary, tick the confirmation box, and tap <strong>Permanently delete account</strong>.</li>
+        </ol>
         <p>
-          The Rydnow app does not currently have a button to delete your account. To ask us to delete your account, send
-          an email:
+          If you have an active ride, parcel delivery, or waste pickup in progress, please complete or cancel it first.
+          Once confirmed, your account is deactivated immediately, your personal details are removed, and you are signed
+          out across all sessions.
         </p>
+      </Section>
+
+      <Section id="how" title="Option 2: Request deletion by email">
+        <p>If you can no longer sign in to your account, you can ask our team to delete it by email:</p>
         <ol className="list-decimal space-y-2 pl-5 marker:font-bold marker:text-brand-600">
           <li>
             Email <MailLink subject={SUBJECT} /> with the subject <strong>&quot;{SUBJECT}&quot;</strong>.
@@ -48,13 +63,12 @@ export default function DeleteAccountPage() {
       </Section>
 
       <Section id="deleted" title="What is deleted">
-        <p>When we delete your account, we delete the personal data linked to it, including:</p>
+        <p>When your account is deleted, we remove or anonymise the personal data linked to it, including:</p>
         <Bullets
           items={[
             "Your account and profile details, such as your name, phone number, email address and profile photo.",
-            "Your saved places, emergency contacts and notification preferences.",
-            "For riders: your rider profile details, identity details, motorbike details, payout details, and the documents and photos you uploaded for verification.",
-            "Support messages and attachments that are no longer needed.",
+            "Your notification preferences and marketing opt-in consent.",
+            "For motorbike riders: your rider profile details, identity details, emergency contacts, payout details, and live location coordinates.",
           ]}
         />
       </Section>
@@ -81,7 +95,11 @@ export default function DeleteAccountPage() {
           <Link href="/privacy-policy" className="font-semibold text-brand-700 underline">
             Privacy Policy
           </Link>{" "}
-          to learn what information Rydnow collects and how it is used.
+          and{" "}
+          <Link href="/terms" className="font-semibold text-brand-700 underline">
+            Terms of Service
+          </Link>{" "}
+          to learn how Rydnow works and how we protect your information.
         </p>
       </Section>
     </LegalPage>

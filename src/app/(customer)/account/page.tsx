@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Bike, Briefcase, Gift, LifeBuoy, LogOut, MapPin, Repeat, RotateCcw, ShieldCheck, Tag, Trash2, User } from "lucide-react";
+import { Bell, Bike, Briefcase, FileText, Gift, LifeBuoy, LogOut, MapPin, Repeat, RotateCcw, ShieldCheck, Tag, Trash2, User, UserX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth, useConfirm, useQuery, useToast } from "@/components/providers";
@@ -10,6 +10,7 @@ import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
 import { initials, money, prettyPhone } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { SupportEmailCard } from "@/components/SupportContact";
+import { DeleteAccountDialog } from "@/components/DeleteAccountDialog";
 import type { CustomerProfile } from "@/lib/types";
 
 function riderApproved(status: string, verified: boolean) {
@@ -23,6 +24,7 @@ export default function Account() {
   const router = useRouter();
   const { t } = useT();
   const [becoming, setBecoming] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const p = useQuery(() => api.profile.get() as Promise<CustomerProfile>, []);
   const refs = useQuery(() => api.referrals.mine(), []);
   const promos = useQuery(() => api.promos.list(), []);
@@ -122,6 +124,17 @@ export default function Account() {
           title={<span className="text-red-600">{t("common.signOut")}</span>}
         />
       </div>
+      <div className="mt-3 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-line">
+        <Row href="/privacy-policy" icon={<ShieldCheck className="h-5 w-5" />} title={t("Privacy Policy")} />
+        <Row href="/terms" icon={<FileText className="h-5 w-5" />} title={t("Terms of Service")} />
+        <Row
+          onClick={() => setDeleteOpen(true)}
+          icon={<UserX className="h-5 w-5 text-red-600" />}
+          title={<span className="text-red-600">{t("Delete account")}</span>}
+          subtitle={t("Permanently close your Rydnow account")}
+        />
+      </div>
+      <DeleteAccountDialog open={deleteOpen} onClose={() => setDeleteOpen(false)} />
       <SupportEmailCard subject="Customer support" className="mt-4" />
       <SocialLinks className="mt-8" compact />
       <p className="mt-3 text-center text-xs text-muted">{t("Rydnow · Made for Ghana")}</p>

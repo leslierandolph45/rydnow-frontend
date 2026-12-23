@@ -289,6 +289,7 @@ export const api = {
     becomeRider: () => request<T.AuthResponse>("POST", "/auth/become-rider/"),
     becomeCustomer: () => request<T.AuthResponse>("POST", "/auth/become-customer/"),
     me: () => get<T.Me>("/auth/me/"),
+    deleteAccount: () => request<{ deleted: boolean; detail: string }>("POST", "/auth/delete-account/", { body: { confirm: true } }),
   },
   profile: {
     get: () => get<T.CustomerProfile | T.RiderProfile>("/profile/", { as: profileAs() }),
