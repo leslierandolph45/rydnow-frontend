@@ -11,7 +11,7 @@ export default function PrivacyPolicyPage() {
   return (
     <LegalPage
       title="Rydnow Privacy Policy"
-      updated="17 December 2026"
+      updated="24 December 2026"
       intro={
         <>
           <p>
@@ -86,7 +86,7 @@ export default function PrivacyPolicyPage() {
           items={[
             "Wallet balances and wallet transactions, top-ups, payments, refunds and outstanding fees.",
             "Payment details such as the payment method, mobile money network and phone number, amount, status and payment references.",
-            "Saved cards, if you save one: card type, brand, bank, expiry month and year, and the email used for the card. Card payments are handled by Paystack. The Paystack authorisation we keep for a saved card is stored encrypted.",
+            "Saved cards, if you save one: card type, brand, bank, expiry month and year, and the email used for the card. Card payments are handled by licensed third-party payment processors. The payment authorisation we keep for a saved card is stored encrypted.",
             "Gift cards you buy or redeem, including the recipient's name and any message, and your gift balance.",
             "Riders: earnings, statements, withdrawals, and mobile money payout details (network, number and account name).",
             "Business accounts, if you use one, including members and invoices.",
@@ -143,13 +143,11 @@ export default function PrivacyPolicyPage() {
         <p>We use other companies to run Rydnow. They receive the information they need to provide their service:</p>
         <Bullets
           items={[
-            <><strong>Paystack</strong> processes wallet top-ups, payments and card payments.</>,
-            <><strong>Africa&apos;s Talking</strong> sends SMS messages such as one-time sign-in codes, and supports USSD and phone booking.</>,
-            <><strong>OpenFreeMap</strong> and, as a fallback, <strong>Esri (ArcGIS)</strong> provide the map images shown in the app. Your device requests these images directly.</>,
-            <><strong>OSRM</strong> (router.project-osrm.org) calculates routes between pickup and destination from their coordinates.</>,
-            <>Address search and looking up addresses from map pins use <strong>Google Maps Platform</strong>, <strong>Photon</strong> (Komoot) and <strong>Nominatim</strong> (OpenStreetMap).</>,
-            <><strong>Cloudinary</strong> may store uploaded files such as rider documents and photos.</>,
-            <><strong>Render</strong> hosts the Rydnow backend and database, and <strong>Vercel</strong> hosts the Rydnow web app.</>,
+            <><strong>Licensed third-party payment processors</strong> process wallet top-ups, payments and card payments.</>,
+            <><strong>SMS and notification service providers</strong> send SMS messages such as one-time sign-in codes, and support USSD and phone booking.</>,
+            <><strong>Mapping and location services</strong> provide the map images shown in the app, calculate routes between pickup and destination, and support address search and looking up addresses from map pins. Your device may request map images directly from these services.</>,
+            <><strong>Secure media storage providers</strong> may store uploaded files such as rider documents and photos.</>,
+            <><strong>Secure cloud infrastructure and hosting providers</strong> host the Rydnow platform, backend, database and web app.</>,
             <>Email providers used to send emails such as receipts and welcome messages.</>,
           ]}
         />
@@ -192,6 +190,30 @@ export default function PrivacyPolicyPage() {
             </>,
           ]}
         />
+      </Section>
+
+      <Section id="age" title="Age requirement">
+        <p>
+          Rydnow is intended for adults. You must be at least 18 years old to create a Rydnow account, book services or
+          register as a rider, and we do not knowingly collect personal information from anyone under 18. If you believe
+          a person under 18 has given us personal information, please email{" "}
+          <MailLink subject="Rydnow privacy question" /> and we will review and delete it where appropriate.
+        </p>
+      </Section>
+
+      <Section id="account-deletion" title="Deleting your account, wallet and gift card balances">
+        <p>
+          You can delete your account in the app or by email, as explained on our{" "}
+          <Link href="/delete-account" className="font-semibold text-brand-700 underline">
+            Delete account
+          </Link>{" "}
+          page. Before deleting your account, please use any remaining wallet or gift card balance, or email{" "}
+          <MailLink subject="Rydnow wallet balance before account deletion" /> to request a review and settlement of any
+          eligible unused paid wallet balance. When your account is permanently deleted, unused promotional credits,
+          expired gift cards and ineligible unredeemed balances are permanently forfeited. We may keep certain payment,
+          wallet and trip records where needed for accounting, dispute resolution, fraud prevention or where the law
+          requires it.
+        </p>
       </Section>
 
       <Section id="security" title="Security">

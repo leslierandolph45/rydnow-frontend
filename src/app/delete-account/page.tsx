@@ -13,7 +13,7 @@ export default function DeleteAccountPage() {
   return (
     <LegalPage
       title="Delete your Rydnow account"
-      updated="23 December 2026"
+      updated="24 December 2026"
       intro={
         <p>
           This page explains how customers and motorbike riders can permanently delete their Rydnow account and the
@@ -59,6 +59,21 @@ export default function DeleteAccountPage() {
         <p>
           We may contact you on the phone number or email linked to your account to confirm that the request comes from
           you before we delete anything.
+        </p>
+      </Section>
+
+      <Section id="balances" title="Wallet and gift card balances before you delete">
+        <p>
+          Before deleting your account, please use any remaining wallet or gift card balance, or email{" "}
+          <MailLink subject="Rydnow wallet balance before account deletion" /> to request a review and settlement of any
+          eligible unused paid wallet balance. When your account is permanently deleted, unused promotional credits,
+          expired gift cards and ineligible unredeemed balances are permanently forfeited and cannot be recovered. Gift
+          cards, promotional credits and wallet balances cannot be transferred to another account or exchanged for cash,
+          except where required by law. See our{" "}
+          <Link href="/terms" className="font-semibold text-brand-700 underline">
+            Terms of Service
+          </Link>{" "}
+          for details.
         </p>
       </Section>
 
