@@ -307,8 +307,8 @@ export default function RiderJob() {
           <Card>
             <ProofCapture
               testId="loading-proof"
-              title={tt("Photo of the waste going onto the tricycle")}
-              hint={tt("Use the camera. We attach your location and the time automatically.")}
+              title={tt("Photo of your motor/tricycle with the collected waste")}
+              hint={tt("Take a clear photo showing your collection motor/tricycle or truck together with the collected waste loaded on it (not an empty bin). We attach your location and the time automatically.")}
               submitLabel="Submit loading photo"
               onSubmit={async (shot, onProgress) => {
                 await api.rider.loadingProof(id, shot, onProgress);

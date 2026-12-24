@@ -307,8 +307,8 @@ export default function RiderHome() {
           {(tripStatus === "en_route_to_disposal" || tripStatus === "rejected") && (
             <ProofCapture
               testId="disposal-proof"
-              title={t("Photo of the waste being unloaded")}
-              hint={t("Take it at the disposal site. We attach your location and the time, and you stay paused until this is verified.")}
+              title={t("Photo of your motor/tricycle or truck unloading at the disposal site")}
+              hint={t("Take a clear photo of your motor/tricycle or truck unloading at the approved disposal site. We attach your location and the time, and you stay paused until this is verified.")}
               submitLabel="Submit disposal photo"
               onSubmit={async (shot, onProgress) => {
                 const next = await api.rider.disposalProof(shot, onProgress);
