@@ -9,6 +9,7 @@ import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
 import { initials, prettyPhone } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { SupportEmailCard } from "@/components/SupportContact";
+import { RiderRatingCard } from "@/components/RiderRatingCard";
 import { DeleteAccountDialog } from "@/components/DeleteAccountDialog";
 
 export default function RiderAccount() {
@@ -60,6 +61,11 @@ export default function RiderAccount() {
           )}
         </div>
       </Card>
+      {s.data && (
+        <div className="mt-4">
+          <RiderRatingCard rating={s.data.stats.rating_average} meta={s.data.stats} />
+        </div>
+      )}
       <div className="mt-4 divide-y divide-line overflow-hidden rounded-2xl bg-white ring-1 ring-gold-200">
         {me?.customer_profile ? (
           <Row onClick={() => switchRole("customer")} icon={<Home className="h-5 w-5" />} title={t("account.switchCustomer")} subtitle={t("account.switchCustomerHint")} />

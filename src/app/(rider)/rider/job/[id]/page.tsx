@@ -11,7 +11,8 @@ import { LiveWaitingTimer } from "@/components/MidTripStops";
 import { RiderStopRequest } from "@/components/RiderStopRequest";
 import { ChatSheet, SosSheet, useMaskedCall } from "@/components/TripTools";
 import { ProofCapture } from "@/components/ProofCapture";
-import { Badge, Button, Card, ErrorState, Notice, Skeleton, Stars, TopBar } from "@/components/ui";
+import { Badge, Button, Card, ErrorState, Notice, Skeleton, Stars, Textarea, TopBar } from "@/components/ui";
+import { composeFeedback, FeedbackTags, RatingBadge } from "@/components/RatingBadge";
 import { api } from "@/lib/api";
 import { mapsLink, money, PAYMENT_LABEL, service } from "@/lib/format";
 import type { Booking, Receipt } from "@/lib/types";
@@ -56,6 +57,8 @@ export default function RiderJob() {
   const [sos, setSos] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [rating, setRating] = useState(0);
+  const [tags, setTags] = useState<string[]>([]);
+  const [note, setNote] = useState("");
   const { call, busy: calling } = useMaskedCall(id, "rider");
   const b = q.data;
 
@@ -196,7 +199,13 @@ export default function RiderJob() {
               <Stars value={rating} onChange={setRating} />
             </div>
             {rating > 0 && (
-              <Button className="mt-3" block onClick={() => void run("rate", () => api.bookings.rate(id, rating, ""), tt("Thanks!")).then(set)} loading={busy === "rate"}>{tt("Submit")}</Button>
+              <div className="mt-3 space-y-3 text-left">
+                <FeedbackTags kind="customer" rating={rating} selected={tags} onChange={setTags} />
+                <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={tt("Anything to add? (optional)")} aria-label={tt("Comment")} />
+              </div>
+            )}
+            {rating > 0 && (
+              <Button className="mt-3" block onClick={() => void run("rate", () => api.bookings.rate(id, rating, composeFeedback(tags, note)), tt("Thanks!")).then(set)} loading={busy === "rate"}>{tt("Submit")}</Button>
             )}
           </Card>
         )}
@@ -270,11 +279,9 @@ export default function RiderJob() {
                 {b.passenger_name ? tt(" (for {passenger_name})", { passenger_name: b.passenger_name }) : ""}
                 {isParcel && b.recipient_name ? ` → ${b.recipient_name}` : ""}
               </p>
-              {b.customer_info?.rating ? (
-                <p className="flex items-center gap-1 text-xs text-muted">
-                  <Star className="h-3 w-3 fill-gold-400 text-gold-400" /> {Number(b.customer_info.rating).toFixed(1)}
-                </p>
-              ) : null}
+              <p className="flex items-center gap-1 text-xs text-muted">
+                <RatingBadge rating={b.customer_info?.rating ?? null} count={b.customer_info?.rating_count} customer showTier="none" iconClassName="h-3 w-3" />
+              </p>
             </div>
             <div className="flex gap-2">
               <Button variant="secondary" size="sm" onClick={() => setChat(true)} aria-label={tt("Message customer")}>

@@ -206,14 +206,14 @@ export type PriceQuote = {
   bin_size?: string;
 };
 
-export type RiderInfo = { first_name: string; rider_code: string; plate_number: string; bike: string; rating: number | null; completed_trips: number; photo_url: string | null };
+export type RiderInfo = { first_name: string; rider_code: string; plate_number: string; bike: string; rating: number | null; completed_trips: number; photo_url: string | null } & import("@/components/RatingBadge").RatingMeta;
 export type Tracking = {
   reference: string;
   status: BookingStatus;
   status_message: string;
   pickup: Point;
   destination: Point | null;
-  rider: { first_name: string; rating: string | null; lat: number | null; lng: number | null; location_updated_at: string | null; distance_km: number | null; eta_minutes: number | null } | null;
+  rider: ({ first_name: string; rating: string | null; lat: number | null; lng: number | null; location_updated_at: string | null; distance_km: number | null; eta_minutes: number | null } & import("@/components/RatingBadge").RatingMeta) | null;
 };
 export type Booking = {
   id: string;
@@ -259,7 +259,7 @@ export type Booking = {
   platform_fee?: string | null;
   commission_rate?: string | null;
   rider_info?: RiderInfo | null;
-  customer_info?: { first_name: string; rating: number | null } | null;
+  customer_info?: ({ first_name: string; rating: number | null } & import("@/components/RatingBadge").RatingMeta) | null;
   start_pin?: string;
   handover_pin?: string;
   promo_code?: string;
@@ -455,7 +455,7 @@ export type ShareLink = { share_url: string; token: string; signed_token: string
 export type SOS = { id: number; booking: string; reference: string; role: string; status: string; created_at: string };
 export type PublicTrack = { reference?: string; status: string; service_type?: string; rider?: { first_name?: string; lat?: number | null; lng?: number | null; eta_minutes?: number | null } | null; pickup_area?: string; destination_area?: string; [k: string]: unknown };
 
-export type CustomerProfile = { role: "customer"; full_name: string; phone: string; email: string; preferred_language: string; referral_code: string | null; photo_url: string | null; total_bookings: number; rating_average: number; outstanding_fees: string };
+export type CustomerProfile = { role: "customer"; full_name: string; phone: string; email: string; preferred_language: string; referral_code: string | null; photo_url: string | null; total_bookings: number; rating_average: number | null; outstanding_fees: string } & import("@/components/RatingBadge").RatingMeta;
 export type RiderProfile = {
   role: "rider";
   id: string;
@@ -539,7 +539,7 @@ export type RiderStatus = {
   selfie_required: boolean;
   wallet: { balance: string; eligible: boolean; issues: string[]; required_deposit: string };
   onboarding: Onboarding;
-  stats: { rating_average: number; rating_count: number; completed_trips: number; acceptance_rate: number | null };
+  stats: { rating_average: number | null; rating_count: number; completed_trips: number; acceptance_rate: number | null } & import("@/components/RatingBadge").RatingMeta;
   tier: { code: string; label: string };
   platform_fee_pct?: string;
 };
@@ -616,8 +616,8 @@ export type Withdrawal = { id: number; reference: string; amount: string; fee: s
 export type Earnings = { period: string; start: string; end: string; trips: number; gross_earnings: string; bonuses: string; commission: string; commission_rate?: string; effective_commission_rate?: string; net_earnings: string };
 export type Goal = { id: number; period: string; period_start: string; period_end: string; target_trips: number; target_earnings: string; trips_done: number; earnings_done: string; reached_at: string | null };
 export type Statement = { year: number; month: number; trips: number; gross_earnings: string; bonuses: string; commission: string; net_earnings: string; csv_url: string; pdf_url: string };
-export type Tier = { current: string; progress: { completed_trips: number; rating_average: number; acceptance_rate: number }; rules: { code: string; label: string; min_trips: number; min_rating: string; min_acceptance: string; rank: number }[]; note: string };
-export type Ratings = { rating_average: number; rating_count: number; distribution: Record<string, number>; results: { reference: string; service_type: string; rating: number; comment: string; tip: string; rated_at: string | null }[] };
+export type Tier = { current: string; progress: { completed_trips: number; rating_average: number | null; rating_count?: number; acceptance_rate: number }; rules: { code: string; label: string; min_trips: number; min_rating: string; min_acceptance: string; rank: number }[]; note: string };
+export type Ratings = import("@/components/RatingBadge").RatingMeta & { rating_average: number | null; rating_count: number; distribution: Record<string, number>; results: { reference: string; service_type: string; rating: number; comment: string; tip: string; rated_at: string | null }[] };
 export type Heatmap = { hours: number; cell_degrees: number; points: { lat: number; lng: number; count: number }[]; total: number };
 export type Announcement = { id: number; title: string; body: string; audience: string; published_at: string | null; service_key: string };
 export type Selfie = { required: boolean; latest: { id: number; status: string; score: string | null; provider: string; created_at: string } | null };

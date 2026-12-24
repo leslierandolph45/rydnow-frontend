@@ -11,6 +11,8 @@ import { api, ApiError, errorMessage } from "@/lib/api";
 import { money, PAYMENT_LABEL, service } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { SupportContact } from "@/components/SupportContact";
+import { RatingBadge } from "@/components/RatingBadge";
+import { RiderRatingCard } from "@/components/RiderRatingCard";
 import { ACTION_HREF, ACTION_LABEL, actionForCode } from "@/lib/rider";
 import { isStepDone, serviceTripReason } from "@/lib/rider-onboarding";
 import type { Offer } from "@/lib/types";
@@ -218,7 +220,7 @@ export default function RiderHome() {
         </div>
         {s && (
           <Link href="/rider/earnings" className="flex items-center gap-1 rounded-full bg-gold-100 px-3 py-1.5 text-sm font-bold text-gold-800">
-            <Star className="h-4 w-4 fill-gold-500 text-gold-500" /> {s.stats.rating_average ? s.stats.rating_average.toFixed(1) : t("New")} · {t(s.tier.label)}
+            <RatingBadge rating={s.stats.rating_average} count={s.stats.rating_count} tier={s.stats.rating_tier} showTier="none" iconClassName="h-4 w-4" /> · {t(s.tier.label)}
           </Link>
         )}
       </header>
@@ -265,6 +267,12 @@ export default function RiderHome() {
       )}
 
       {online && locationDenied && <Notice tone="gold" icon={<MapPin className="h-5 w-5" />}>{t("Turn on location so customers nearby can find you.")}</Notice>}
+
+      {s && (
+        <div className="mt-4">
+          <RiderRatingCard rating={s.stats.rating_average} meta={s.stats} />
+        </div>
+      )}
 
       {wasteTrip && tripStatus !== "complete" && (loadedCount > 0 || paused) && (
         <Card className="space-y-3" data-testid="waste-trip">

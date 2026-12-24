@@ -7,6 +7,7 @@ import { useAction, useQuery, useToast } from "@/components/providers";
 import { Badge, Button, Card, ErrorState, Field, Input, Section, Segmented, Select, Sheet, Skeleton, TopBar } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { dateOnly, downloadBlob, money } from "@/lib/format";
+import { RatingBadge } from "@/components/RatingBadge";
 
 import { useT } from "@/lib/i18n";
 // Rates and acceptance come as fractions (0.80) or percentages (15.00); show them as percentages.
@@ -117,7 +118,7 @@ export default function Earnings() {
               <Award className="h-9 w-9 text-gold-500" />
               <div className="flex-1">
                 <p className="text-lg font-extrabold capitalize">{tt(t.rules.find((r) => r.code === t.current)?.label ?? "") ?? t.current}</p>
-                <p className="text-xs text-muted">{tt("{completed_trips} trips · ★", { completed_trips: t.progress.completed_trips })}{" "}{t.progress.rating_average?.toFixed?.(1) ?? t.progress.rating_average}{" "}{tt("· {round}% acceptance", { round: Math.round(t.progress.acceptance_rate) })}</p>
+                <p className="text-xs text-muted">{tt("{completed_trips} trips", { completed_trips: t.progress.completed_trips })} · <RatingBadge rating={t.progress.rating_average} count={t.progress.rating_count} showTier="none" iconClassName="h-3 w-3" className="align-middle" />{" "}{tt("· {round}% acceptance", { round: Math.round(t.progress.acceptance_rate) })}</p>
               </div>
             </div>
             {nextRule && (

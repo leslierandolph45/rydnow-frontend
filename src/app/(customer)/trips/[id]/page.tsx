@@ -16,6 +16,7 @@ import { api, DEMO_MODE, errorMessage } from "@/lib/api";
 import { appUrl, dateTime, initials, isActive, money, NETWORK_LABEL, normalisePhone, PAYMENT_LABEL, service, timeOnly } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { SupportContact } from "@/components/SupportContact";
+import { composeFeedback, FeedbackTags, RatingBadge } from "@/components/RatingBadge";
 import type { Booking } from "@/lib/types";
 import { customerDisposal, wasteCategoryLabel, wasteCategoryOf, wasteDescriptionOf } from "@/lib/waste";
 
@@ -71,7 +72,7 @@ function RiderCard({ b, onChat, onCall, calling }: { b: Booking; onChat: () => v
         <div className="min-w-0 flex-1">
           <p className="text-lg font-bold leading-tight">{t(name)}</p>
           <p className="flex items-center gap-1 text-sm text-muted">
-            <Star className="h-3.5 w-3.5 fill-gold-400 text-gold-400" /> {r?.rating ? Number(r.rating).toFixed(1) : tr?.rating ? Number(tr.rating).toFixed(1) : t("New")} · {r?.completed_trips ?? 0}{" "}{t("trips")}</p>
+            <RatingBadge rating={r?.rating ?? tr?.rating ?? null} count={r?.rating_count ?? tr?.rating_count} tier={r?.rating_tier ?? tr?.rating_tier} /> · {r?.completed_trips ?? 0}{" "}{t("trips")}</p>
           {r?.bike && <p className="truncate text-xs text-muted">{r.bike}</p>}
         </div>
         {r?.plate_number && (
@@ -164,6 +165,7 @@ export default function TripPage() {
   const [paying, setPaying] = useState(false);
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [tip, setTip] = useState("0");
   const { call, busy: calling, info } = useMaskedCall(id, "customer");
   const [now, setNow] = useState(() => Date.now());
@@ -221,7 +223,7 @@ export default function TripPage() {
   }
   async function rate() {
     if (!rating) return toast("error", tt("Tap a star to rate."));
-    const res = await run("rate", () => api.bookings.rate(id, rating, comment.trim(), tip !== "0" ? tip : undefined), tt("Thanks for your rating!"));
+    const res = await run("rate", () => api.bookings.rate(id, rating, composeFeedback(tags, comment), tip !== "0" ? tip : undefined), tt("Thanks for your rating!"));
     if (res) q.setData(res);
   }
 
@@ -326,6 +328,7 @@ export default function TripPage() {
                     ))}
                   </div>
                 </div>
+                <FeedbackTags kind="rider" rating={rating} selected={tags} onChange={setTags} />
                 <Textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={tt("Anything to add? (optional)")} aria-label={tt("Comment")} />
                 <Button block variant="gold" size="lg" onClick={() => void rate()} loading={busy === "rate"}>{tt("Submit rating")}</Button>
               </div>
@@ -563,6 +566,7 @@ export default function TripPage() {
                     ))}
                   </div>
                 </div>
+                <FeedbackTags kind="rider" rating={rating} selected={tags} onChange={setTags} />
                 <Textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={tt("Anything to add? (optional)")} aria-label={tt("Comment")} />
                 <Button block variant="gold" size="lg" onClick={() => void rate()} loading={busy === "rate"}>{tt("Submit rating")}</Button>
               </div>

@@ -10,6 +10,7 @@ import { api, ApiError, DEMO_MODE, errorMessage } from "@/lib/api";
 import { initials, money, prettyPhone } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { SupportEmailCard } from "@/components/SupportContact";
+import { RatingBadge } from "@/components/RatingBadge";
 import { DeleteAccountDialog } from "@/components/DeleteAccountDialog";
 import type { CustomerProfile } from "@/lib/types";
 
@@ -65,7 +66,7 @@ export default function Account() {
           <p className="truncate text-lg font-bold">{t(name) || t("Your profile")}</p>
           <p className="text-sm text-muted">{prettyPhone(me?.phone)}</p>
           {p.data && (
-            <p className="mt-1 text-xs text-muted">{t("{total_bookings} trips", { total_bookings: p.data.total_bookings })}{p.data.rating_average ? ` · ★ ${Number(p.data.rating_average).toFixed(1)}` : ""}
+            <p className="mt-1 text-xs text-muted">{t("{total_bookings} trips", { total_bookings: p.data.total_bookings })} · <RatingBadge rating={p.data.rating_average} count={p.data.rating_count} customer showTier="none" iconClassName="h-3 w-3" />
             </p>
           )}
         </div>
