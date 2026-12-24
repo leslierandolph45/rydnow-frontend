@@ -57,7 +57,7 @@ function LoginInner() {
   const { t } = useT();
   const as = sp.get("as");
   const [mode, setMode] = useState<Mode>(as === "customer" || as === "rider" || as === "both" ? "register" : "login");
-  const [role, setRole] = useState<SignupRole>(as === "rider" ? "rider" : as === "both" ? "both" : "customer");
+  const [role, setRole] = useState<SignupRole>(as === "rider" ? "rider" : "customer");
   const [step, setStep] = useState<Step>("phone");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
@@ -241,8 +241,8 @@ function LoginInner() {
             void sendCode();
           }}
         >
-          <h1 className="text-[28px] font-extrabold leading-tight text-brand-900">{mode === "register" ? (role === "rider" ? t("Ride with Rydnow") : role === "both" ? t("Customer and rider") : t("Create your account")) : t("Welcome back")}</h1>
-          <p className="mt-1 text-muted">{mode === "register" ? (role === "both" ? t("Book rides and earn on the same account. It takes less than a minute.") : t("It takes less than a minute.")) : t("Sign in with your phone number.")}</p>
+          <h1 className="text-[28px] font-extrabold leading-tight text-brand-900">{mode === "register" ? (role === "rider" ? t("Ride with Rydnow") : t("Create your account")) : t("Welcome back")}</h1>
+          <p className="mt-1 text-muted">{mode === "register" ? t("It takes less than a minute.") : t("Sign in with your phone number.")}</p>
           {noAccount && (
             <Notice tone="gold" className="mt-4">{t("We couldn't find an account for {prettyPhone}. Add your name to create one.", { prettyPhone: prettyPhone(e164) })}</Notice>
           )}
@@ -258,7 +258,6 @@ function LoginInner() {
                 options={[
                   { value: "customer", label: t("Customer") },
                   { value: "rider", label: t("Rider") },
-                  { value: "both", label: t("Both") },
                 ]}
               />
             ) : (
@@ -271,6 +270,9 @@ function LoginInner() {
                   { value: "rider", label: t("Rider") },
                 ]}
               />
+            )}
+            {mode === "register" && role === "customer" && (
+              <p className="-mt-1 text-sm text-muted">{t("Want to earn as a rider too? Create your customer account, then open Account and tap Become a rider.")}</p>
             )}
             <Field label={t("login.phone")} htmlFor="phone">
               <div className={`flex h-14 items-center rounded-2xl bg-white ring-1 focus-within:ring-2 ${phoneInvalid ? "ring-red-600 focus-within:ring-red-600" : "ring-line focus-within:ring-brand-600"}`}>
