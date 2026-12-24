@@ -68,6 +68,8 @@ function LoginInner() {
   const [err, setErr] = useState<string | null>(null);
   const [noAccount, setNoAccount] = useState(false);
   const [existingAccount, setExistingAccount] = useState(false);
+  // Which login the user picked on the sign-in screen. Only used for login; sign-up keeps its own "role".
+  const [loginAs, setLoginAs] = useState<"customer" | "rider">(as === "rider" ? "rider" : "customer");
   const [resendIn, setResendIn] = useState(0);
   const e164 = normalisePhone(phone);
   const next = sp.get("next");
@@ -147,18 +149,36 @@ function LoginInner() {
     setErr(null);
     setBusy(true);
     try {
-      const res = mode === "login" ? await api.auth.login(e164, c) : await api.auth.register({ phone: e164, code: c, full_name: name.trim(), role, ...(promo.trim() ? { promo_code: promo.trim() } : {}) });
+      const res = mode === "login" ? await api.auth.login(e164, c, loginAs) : await api.auth.register({ phone: e164, code: c, full_name: name.trim(), role, ...(promo.trim() ? { promo_code: promo.trim() } : {}) });
       if (res.role === "staff" || res.user.is_staff) {
         reportError("This is a staff account. Please use the Rydnow admin dashboard.", "otp");
         return;
       }
-      const openRider = res.role === "rider" || ((role === "rider" || role === "both") && !!res.user.rider_profile);
-      const stored = res.role === "rider" || res.role === "customer" ? res.role : openRider ? "rider" : "customer";
+      let openRider = res.role === "rider" || ((role === "rider" || role === "both") && !!res.user.rider_profile);
+      let stored: "customer" | "rider" = res.role === "rider" || res.role === "customer" ? res.role : openRider ? "rider" : "customer";
+      let riderLoginUnavailable = false;
+      if (mode === "login") {
+        // The backend decides from the account's real profiles which app opens.
+        const hasRider = res.has_rider_account ?? !!res.user.rider_profile;
+        const hasCustomer = res.has_customer_account ?? !!res.user.customer_profile;
+        if (loginAs === "rider" && hasRider) stored = "rider";
+        else if (loginAs === "rider" && !hasRider) {
+          stored = "customer";
+          riderLoginUnavailable = true;
+        } else if (loginAs === "customer" && hasCustomer) stored = "customer";
+        else if (hasRider) stored = "rider";
+        openRider = stored === "rider";
+      }
       signIn(res.access, res.refresh, stored);
+      if (riderLoginUnavailable) {
+        toast("info", t(res.login_notice?.detail ?? "This number doesn't have a rider account yet. You're signed in as a customer. Open Account and tap Become a rider to start riding."));
+      }
       toast("success", mode === "register" ? t("Welcome to Rydnow!") : t("Signed in"));
       if (mode === "register" && res.promo_code_result?.applied) toast("success", t("login.promoApplied"));
       const dest =
-        mode === "register" && openRider && res.user.rider_profile
+        riderLoginUnavailable
+          ? "/account"
+          : mode === "register" && openRider && res.user.rider_profile
           ? "/rider/onboarding"
           : stored === "rider"
             ? next?.startsWith("/rider")
@@ -242,17 +262,15 @@ function LoginInner() {
                 ]}
               />
             ) : (
-              DEMO_MODE && (
-                <Segmented
-                  label={t("I am a")}
-                  value={role === "both" ? "customer" : role}
-                  onChange={setRole}
-                  options={[
-                    { value: "customer", label: t("Customer") },
-                    { value: "rider", label: t("Rider") },
-                  ]}
-                />
-              )
+              <Segmented
+                label={t("Sign in as")}
+                value={loginAs}
+                onChange={setLoginAs}
+                options={[
+                  { value: "customer", label: t("Customer") },
+                  { value: "rider", label: t("Rider") },
+                ]}
+              />
             )}
             <Field label={t("login.phone")} htmlFor="phone">
               <div className={`flex h-14 items-center rounded-2xl bg-white ring-1 focus-within:ring-2 ${phoneInvalid ? "ring-red-600 focus-within:ring-red-600" : "ring-line focus-within:ring-brand-600"}`}>

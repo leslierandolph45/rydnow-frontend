@@ -283,7 +283,7 @@ export const api = {
   config: () => request<T.AppConfig>("GET", "/app/config/", { anon: true }),
   auth: {
     requestOtp: (phone: string, purpose: "login" | "register") => request<{ detail: string }>("POST", "/auth/otp/request/", { body: { phone, purpose }, anon: true }),
-    login: (phone: string, code: string) => request<T.AuthResponse>("POST", "/auth/login/", { body: { phone, code }, anon: true }),
+    login: (phone: string, code: string, role?: "customer" | "rider") => request<T.AuthResponse>("POST", "/auth/login/", { body: role ? { phone, code, role } : { phone, code }, anon: true }),
     register: (b: { phone: string; code: string; full_name: string; role: "customer" | "rider" | "both"; email?: string; promo_code?: string }) => request<T.AuthResponse>("POST", "/auth/register/", { body: b, anon: true }),
     checkSignupCode: (code: string, role: "customer" | "rider" | "both") => request<{ valid: boolean; code: string; kind: string; detail: string }>("POST", "/auth/signup-code/check/", { body: { code, role }, anon: true }),
     becomeRider: () => request<T.AuthResponse>("POST", "/auth/become-rider/"),

@@ -14,7 +14,18 @@ export type Me = {
   customer_profile: { full_name: string; phone: string; email: string } | null;
   rider_profile: { id: string; rider_code: string; full_name: string; phone: string; verification_status: string; is_online: boolean; is_verified: boolean } | null;
 };
-export type AuthResponse = Tokens & { user: Me; promo_code_result?: { code: string | null; kind: string; applied: boolean; message: string } };
+export type AccountCapabilities = {
+  has_customer_account?: boolean;
+  has_rider_account?: boolean;
+  available_roles?: ("customer" | "rider")[];
+  account_type?: "customer" | "rider" | "both" | "staff" | "user";
+};
+export type AuthResponse = Tokens & AccountCapabilities & {
+  user: Me & AccountCapabilities;
+  active_role?: string;
+  effective_user_type?: string;
+  login_mode?: "customer" | "rider" | null;
+  login_notice?: { code: string; requested_role: string; detail: string } | null; promo_code_result?: { code: string | null; kind: string; applied: boolean; message: string } };
 
 export type AppConfig = {
   currency: string;
